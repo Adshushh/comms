@@ -79,7 +79,13 @@ async fn main() {
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(8080);
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    // Which address to listen on. Default: only this machine. In Docker it's
+    // set to 0.0.0.0 ("any"), so connections from outside the container get in.
+    let host: IpAddr = std::env::var("BIND_ADDR")
+        .ok()
+        .and_then(|h| h.parse().ok())
+        .unwrap_or([127, 0, 0, 1].into());
+    let addr = SocketAddr::new(host, port);
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .unwrap_or_else(|e| panic!("failed to bind {addr}: {e}"));
