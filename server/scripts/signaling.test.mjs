@@ -69,7 +69,8 @@ async function createRoom(t, url, name = "Ana") {
   const created = await c.next();
   assert.equal(created.type, "created");
   assert.ok(created.iceServers.length > 0, "creator gets ICE servers too");
-  return { client: c, code: created.code, pin: created.pin, id: created.id };
+  assert.match(created.ticket, /^[0-9a-f]{32}$/, "creator gets a rejoin ticket");
+  return { client: c, code: created.code, pin: created.pin, id: created.id, ticket: created.ticket };
 }
 
 async function joinRoom(t, url, code, pin, name) {
@@ -309,4 +310,50 @@ test("oversized messages close the connection", async (t) => {
   const closed = new Promise((resolve) => (c.ws.onclose = resolve));
   c.ws.send("x".repeat(100 * 1024));
   await closed;
+});
+
+test("a dropped connection gets its seat back with the ticket", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  const ben = await joinRoom(t, url, host.code, host.pin, "Ben");
+  await host.client.next(); // Ben joined
+
+  // The host's connection drops (no LEAVE): Ben isn't told anyone left.
+  host.client.ws.close();
+  await ben.client.expectSilence();
+
+  // Back on a new connection: same id, still host, no PIN needed.
+  const back = await connect(t, url);
+  back.send({ type: "rejoin", code: host.code, ticket: host.ticket });
+  const reply = await back.next();
+  assert.equal(reply.type, "joined");
+  assert.equal(reply.id, host.id);
+  assert.equal(reply.hostId, host.id);
+  assert.deepEqual(reply.peers, [{ id: ben.reply.id, name: "BEN", muted: false }]);
+  assert.deepEqual(await back.next(), { type: "pin-reset", pin: host.pin });
+});
+
+test("rejoining from a second connection replaces the first", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+
+  // Same ticket from another tab while the first is still connected.
+  const tab2 = await connect(t, url);
+  tab2.send({ type: "rejoin", code: host.code, ticket: host.ticket });
+  assert.equal((await tab2.next()).type, "joined");
+  assert.deepEqual(await host.client.next(), { type: "replaced" });
+
+  // The first tab closing doesn't take the seat with it.
+  host.client.ws.close();
+  await new Promise((r) => setTimeout(r, 100));
+  const ben = await joinRoom(t, url, host.code, host.pin, "Ben");
+  assert.equal(ben.reply.type, "joined");
+});
+
+test("a wrong ticket is refused", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  const eve = await connect(t, url);
+  eve.send({ type: "rejoin", code: host.code, ticket: "0".repeat(32) });
+  assert.deepEqual(await eve.next(), { type: "error", error: "NOT_FOUND" });
 });

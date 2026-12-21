@@ -6,12 +6,13 @@
 //! it at a time. Like Python's `threading.Lock`: you `lock()` it, use the data,
 //! and it unlocks automatically at the end of the function.
 
-use crate::protocol::{ErrorCode, IceServer, PeerId, PeerInfo, Pin, ServerMsg};
+use crate::protocol::{ErrorCode, IceServer, PeerId, PeerInfo, Pin, ServerMsg, Ticket};
 use rand::Rng;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 use subtle::ConstantTimeEq;
 use tokio::sync::mpsc;
 
@@ -21,6 +22,9 @@ const CODE_LEN: usize = 5;
 const MAX_NAME_CHARS: usize = 12;
 /// Mesh limit: everyone connects to everyone, so keep rooms small.
 pub const MAX_MEMBERS: usize = 8;
+/// After a dropped connection (not LEAVE), your seat is kept this long so
+/// you can rejoin with your ticket.
+pub const REJOIN_GRACE: Duration = Duration::from_secs(20);
 
 /// The sending end of a connection's "outbox": a queue of messages waiting to
 /// be written to that person's WebSocket. Anyone holding it can drop a message
@@ -32,6 +36,11 @@ pub struct Member {
     pub name: String,
     pub muted: bool,
     outbox: Outbox,
+    /// Shown to `rejoin` to get this seat back.
+    ticket: Ticket,
+    /// When their connection dropped, if it has. Cleared on rejoin; after
+    /// REJOIN_GRACE they're removed for good.
+    away_since: Option<Instant>,
 }
 
 impl Member {
@@ -121,8 +130,8 @@ impl Rooms {
     }
 
     /// Make a new room with `id` as its host and only member.
-    /// Returns the room's code and PIN.
-    pub fn create_room(&self, id: PeerId, name: String, outbox: Outbox) -> (String, Pin) {
+    /// Returns the room's code, PIN and the creator's rejoin ticket.
+    pub fn create_room(&self, id: PeerId, name: String, outbox: Outbox) -> (String, Pin, Ticket) {
         let mut rooms = self.rooms.lock().unwrap();
 
         // Pick random codes until we find one that isn't taken.
@@ -134,6 +143,7 @@ impl Rooms {
             }
         };
         let pin = random_pin();
+        let ticket = random_ticket();
 
         let room = Room {
             pin: pin.clone(),
@@ -143,11 +153,13 @@ impl Rooms {
                 name,
                 muted: false,
                 outbox,
+                ticket: ticket.clone(),
+                away_since: None,
             }],
             locked: false,
         };
         rooms.insert(code.clone(), room);
-        (code, pin)
+        (code, pin, ticket)
     }
 
     /// Add `id` to room `code` if the PIN is right and there's space.
@@ -191,20 +203,110 @@ impl Rooms {
                 name: name.clone(),
             },
         );
+        let ticket = random_ticket();
         room.members.push(Member {
             id,
             name,
             muted: false,
             outbox,
+            ticket: ticket.clone(),
+            away_since: None,
         });
-
         Ok(ServerMsg::Joined {
             code: code.to_string(),
             id,
             host_id: room.host,
             peers,
             ice_servers: ice_servers(),
+            ticket,
+            muted: false,
+            locked: false, // a locked room refuses joins, so it can't be
         })
+    }
+
+    /// Take a seat back with its ticket: after a dropped connection, or to
+    /// move it to another tab. Skips the PIN and the lock (you're already a
+    /// member). Whatever connection held the seat before is told `replaced`.
+    /// Returns the `joined` reply and your id (the seat's id, kept).
+    pub fn rejoin(
+        &self,
+        code: &str,
+        ticket: &Ticket,
+        outbox: Outbox,
+    ) -> Result<(ServerMsg, PeerId), ErrorCode> {
+        let mut rooms = self.rooms.lock().unwrap();
+        let room = rooms.get_mut(code).ok_or(ErrorCode::NotFound)?;
+        let member = room
+            .members
+            .iter_mut()
+            .find(|m| tickets_match(&m.ticket, ticket))
+            .ok_or(ErrorCode::NotFound)?;
+
+        // If the old connection is still open (another tab), tell it it's out.
+        // If it's already gone, this just goes nowhere.
+        member.send(ServerMsg::Replaced);
+        member.outbox = outbox;
+        member.away_since = None;
+        let (id, muted) = (member.id, member.muted);
+        if room.host == id {
+            // Queued after the `joined` reply: the host needs today's PIN.
+            member.send(ServerMsg::PinReset {
+                pin: room.pin.clone(),
+            });
+        }
+
+        let peers = room
+            .members
+            .iter()
+            .filter(|m| m.id != id)
+            .map(Member::info)
+            .collect();
+        let reply = ServerMsg::Joined {
+            code: code.to_string(),
+            id,
+            host_id: room.host,
+            peers,
+            ice_servers: ice_servers(),
+            ticket: ticket.clone(),
+            muted,
+            locked: room.locked,
+        };
+        Ok((reply, id))
+    }
+
+    /// A connection dropped without saying LEAVE. Keep the seat for
+    /// REJOIN_GRACE in case they come back. `outbox` identifies the
+    /// connection: if the seat has already moved to a newer connection
+    /// (they rejoined first), this old one dropping changes nothing.
+    pub fn disconnect(&self, code: &str, id: PeerId, outbox: &Outbox, now: Instant) {
+        let mut rooms = self.rooms.lock().unwrap();
+        let Some(room) = rooms.get_mut(code) else {
+            return;
+        };
+        if let Some(m) = room.members.iter_mut().find(|m| m.id == id)
+            && m.outbox.same_channel(outbox)
+        {
+            m.away_since = Some(now);
+        }
+    }
+
+    /// Remove everyone who's been away longer than REJOIN_GRACE (telling the
+    /// others, handing over host), and delete rooms left empty. Run every
+    /// few seconds.
+    pub fn sweep(&self, now: Instant) {
+        let mut rooms = self.rooms.lock().unwrap();
+        for room in rooms.values_mut() {
+            let gone: Vec<PeerId> = room
+                .members
+                .iter()
+                .filter(|m| m.away_since.is_some_and(|t| now - t >= REJOIN_GRACE))
+                .map(|m| m.id)
+                .collect();
+            for id in gone {
+                room.remove(id);
+            }
+        }
+        rooms.retain(|_, room| !room.members.is_empty());
     }
 
     /// Remove `id` from room `code`. Deletes the room if it's now empty,
@@ -324,6 +426,17 @@ fn pins_match(a: &Pin, b: &Pin) -> bool {
     a.0.as_bytes().ct_eq(b.0.as_bytes()).into()
 }
 
+/// Constant-time, like PINs.
+fn tickets_match(a: &Ticket, b: &Ticket) -> bool {
+    a.0.as_bytes().ct_eq(b.0.as_bytes()).into()
+}
+
+/// 128 random bits as 32 hex characters: impossible to guess.
+fn random_ticket() -> Ticket {
+    let bytes: [u8; 16] = rand::rng().random();
+    Ticket(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 /// Servers the browser uses to find a network path to other peers.
 /// For now a public STUN server; our own coturn (STUN + TURN, with
 /// short-lived credentials) replaces this when we deploy.
@@ -427,7 +540,7 @@ mod tests {
     fn join_tells_existing_members() {
         let state = Rooms::default();
         let (host_box, mut host_inbox) = outbox();
-        let (code, pin) = state.create_room(1, "Ana".into(), host_box);
+        let (code, pin, _) = state.create_room(1, "Ana".into(), host_box);
 
         let reply = state
             .join(&code, &pin, 2, "Ben".into(), outbox().0)
@@ -451,7 +564,7 @@ mod tests {
     #[test]
     fn join_errors() {
         let state = Rooms::default();
-        let (code, pin) = state.create_room(1, "Ana".into(), outbox().0);
+        let (code, pin, _) = state.create_room(1, "Ana".into(), outbox().0);
 
         let wrong = Pin(if pin.0 == "0000" { "1111" } else { "0000" }.into());
         let err = |r: Result<ServerMsg, ErrorCode>| r.unwrap_err();
@@ -478,7 +591,7 @@ mod tests {
     #[test]
     fn taken_names_are_refused() {
         let state = Rooms::default();
-        let (code, pin) = state.create_room(1, "ANA".into(), outbox().0);
+        let (code, pin, _) = state.create_room(1, "ANA".into(), outbox().0);
         let join = |id, name: &str| state.join(&code, &pin, id, name.into(), outbox().0);
 
         assert_eq!(join(2, "ANA").unwrap_err(), ErrorCode::NameTaken);
@@ -493,7 +606,7 @@ mod tests {
     #[test]
     fn room_is_deleted_when_last_member_leaves() {
         let state = Rooms::default();
-        let (code, _pin) = state.create_room(1, "Ana".into(), outbox().0);
+        let (code, _pin, _) = state.create_room(1, "Ana".into(), outbox().0);
         assert_eq!(state.room_count(), 1);
 
         state.leave(&code, 1);
@@ -503,7 +616,7 @@ mod tests {
     #[test]
     fn host_leaving_hands_over_to_oldest() {
         let state = Rooms::default();
-        let (code, pin) = state.create_room(1, "Ana".into(), outbox().0);
+        let (code, pin, _) = state.create_room(1, "Ana".into(), outbox().0);
         let (ben_box, mut ben_inbox) = outbox();
         state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
         state
@@ -530,10 +643,10 @@ mod tests {
     #[test]
     fn signals_only_reach_the_same_room() {
         let state = Rooms::default();
-        let (code, pin) = state.create_room(1, "Ana".into(), outbox().0);
+        let (code, pin, _) = state.create_room(1, "Ana".into(), outbox().0);
         let (ben_box, mut ben_inbox) = outbox();
         state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
-        let (other_code, _) = state.create_room(3, "Eve".into(), outbox().0);
+        let (other_code, _, _) = state.create_room(3, "Eve".into(), outbox().0);
 
         state.relay(&code, 1, 2, serde_json::json!({"sdp": "x"}));
         assert!(matches!(
@@ -551,7 +664,7 @@ mod tests {
     fn mute_is_broadcast() {
         let state = Rooms::default();
         let (ana_box, mut ana_inbox) = outbox();
-        let (code, pin) = state.create_room(1, "Ana".into(), ana_box);
+        let (code, pin, _) = state.create_room(1, "Ana".into(), ana_box);
         state
             .join(&code, &pin, 2, "Ben".into(), outbox().0)
             .unwrap();
@@ -567,7 +680,7 @@ mod tests {
     #[test]
     fn only_host_can_kick() {
         let state = Rooms::default();
-        let (code, pin) = state.create_room(1, "Ana".into(), outbox().0);
+        let (code, pin, _) = state.create_room(1, "Ana".into(), outbox().0);
         let (ben_box, mut ben_inbox) = outbox();
         state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
 
@@ -587,7 +700,7 @@ mod tests {
     fn host_can_mute_others_for_everyone() {
         let state = Rooms::default();
         let (ana_box, mut ana_inbox) = outbox();
-        let (code, pin) = state.create_room(1, "Ana".into(), ana_box);
+        let (code, pin, _) = state.create_room(1, "Ana".into(), ana_box);
         let (ben_box, mut ben_inbox) = outbox();
         state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
         let (cat_box, mut cat_inbox) = outbox();
@@ -623,7 +736,7 @@ mod tests {
     fn locked_room_turns_away_newcomers() {
         let state = Rooms::default();
         let (ana_box, mut ana_inbox) = outbox();
-        let (code, pin) = state.create_room(1, "Ana".into(), ana_box);
+        let (code, pin, _) = state.create_room(1, "Ana".into(), ana_box);
         let (ben_box, mut ben_inbox) = outbox();
         state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
         ana_inbox.try_recv().unwrap(); // skip "Ben joined"
@@ -649,7 +762,7 @@ mod tests {
     #[test]
     fn reset_pin_locks_out_old_pin() {
         let state = Rooms::default();
-        let (code, old_pin) = state.create_room(1, "Ana".into(), outbox().0);
+        let (code, old_pin, _) = state.create_room(1, "Ana".into(), outbox().0);
         state
             .join(&code, &old_pin, 2, "Ben".into(), outbox().0)
             .unwrap();
@@ -667,5 +780,98 @@ mod tests {
     fn peer_ids_are_unique() {
         let state = Rooms::default();
         assert_ne!(state.new_peer_id(), state.new_peer_id());
+    }
+
+    #[test]
+    fn dropped_seat_is_kept_for_the_grace_period() {
+        let state = Rooms::default();
+        let (ana_box, _ana_inbox) = outbox();
+        let (code, _pin, ticket) = state.create_room(1, "Ana".into(), ana_box.clone());
+        let t0 = Instant::now();
+
+        // Her connection drops: the room (and her seat) survive for now.
+        state.disconnect(&code, 1, &ana_box, t0);
+        state.sweep(t0 + REJOIN_GRACE / 2);
+        assert_eq!(state.room_count(), 1);
+
+        // She comes back on a new connection with her ticket: same seat.
+        let (new_box, mut new_inbox) = outbox();
+        let (reply, id) = state.rejoin(&code, &ticket, new_box).unwrap();
+        assert_eq!(id, 1);
+        assert!(matches!(reply, ServerMsg::Joined { host_id: 1, .. }));
+        // She's the host, so she's told the PIN again.
+        assert!(matches!(
+            new_inbox.try_recv(),
+            Ok(ServerMsg::PinReset { .. })
+        ));
+
+        // Back for good: a later sweep doesn't remove her.
+        state.sweep(t0 + REJOIN_GRACE * 2);
+        assert_eq!(state.room_count(), 1);
+    }
+
+    #[test]
+    fn seat_is_freed_after_the_grace_period() {
+        let state = Rooms::default();
+        let (ana_box, _ana_inbox) = outbox();
+        let (code, pin, _) = state.create_room(1, "Ana".into(), ana_box.clone());
+        let (ben_box, _ben_inbox) = outbox();
+        let ben_joined = state.join(&code, &pin, 2, "Ben".into(), ben_box.clone());
+        let Ok(ServerMsg::Joined {
+            ticket: ben_ticket, ..
+        }) = ben_joined
+        else {
+            panic!("Ben should get in");
+        };
+        let t0 = Instant::now();
+
+        // Ben drops and doesn't come back in time: he's removed for good.
+        state.disconnect(&code, 2, &ben_box, t0);
+        state.sweep(t0 + REJOIN_GRACE);
+        assert!(state.rejoin(&code, &ben_ticket, outbox().0).is_err());
+        // ...and his name is free again.
+        assert!(state.join(&code, &pin, 3, "Ben".into(), outbox().0).is_ok());
+
+        // A drop reported by the wrong connection is ignored.
+        state.disconnect(&code, 1, &outbox().0, t0);
+        state.sweep(t0 + REJOIN_GRACE * 2);
+        assert_eq!(state.room_count(), 1);
+
+        // Once everyone's been away too long, the room is deleted.
+        state.disconnect(&code, 1, &ana_box, t0);
+        state.leave(&code, 3);
+        state.sweep(t0 + REJOIN_GRACE * 2);
+        assert_eq!(state.room_count(), 0);
+    }
+
+    #[test]
+    fn rejoin_moves_the_seat_and_tells_the_old_connection() {
+        let state = Rooms::default();
+        let (old_box, mut old_inbox) = outbox();
+        let (code, _pin, ticket) = state.create_room(1, "Ana".into(), old_box.clone());
+
+        // Another tab rejoins with her ticket while the first is still open.
+        let (new_box, _new_inbox) = outbox();
+        state.rejoin(&code, &ticket, new_box).unwrap();
+        assert!(matches!(old_inbox.try_recv(), Ok(ServerMsg::Replaced)));
+
+        // The old tab closing afterwards must not mark the moved seat away.
+        let t0 = Instant::now();
+        state.disconnect(&code, 1, &old_box, t0);
+        state.sweep(t0 + REJOIN_GRACE * 2);
+        assert_eq!(state.room_count(), 1);
+    }
+
+    #[test]
+    fn rejoin_needs_the_right_ticket() {
+        let state = Rooms::default();
+        let (code, _pin, _ticket) = state.create_room(1, "Ana".into(), outbox().0);
+        let wrong = Ticket("0".repeat(32));
+        assert_eq!(
+            state.rejoin(&code, &wrong, outbox().0).err(),
+            Some(ErrorCode::NotFound)
+        );
+        assert_ne!(random_ticket(), random_ticket());
+        assert_eq!(random_ticket().0.len(), 32);
     }
 }

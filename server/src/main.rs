@@ -53,6 +53,17 @@ async fn main() {
         }
     });
 
+    // Background task: every 2s, remove people whose connection dropped and
+    // who didn't rejoin within the grace period.
+    let sweeper = app.clone();
+    tokio::spawn(async move {
+        let mut every_2s = tokio::time::interval(Duration::from_secs(2));
+        loop {
+            every_2s.tick().await;
+            sweeper.rooms.sweep(Instant::now());
+        }
+    });
+
     // A Router maps URL paths to handler functions (like Flask routes).
     // `.with_state` makes `app` available to every handler.
     let router = Router::new().route("/ws", get(ws_handler)).with_state(app);
@@ -163,9 +174,10 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr) {
                 }
             }
             Some(msg) = inbox.recv() => {
-                // Kicked: the room already removed us; forget it here too.
+                // Kicked, or our seat moved to another connection (another
+                // tab): we're no longer in the room, so forget it here too.
                 // The connection stays open so they could join another room.
-                if matches!(msg, ServerMsg::Kicked) {
+                if matches!(msg, ServerMsg::Kicked | ServerMsg::Replaced) {
                     conn.room = None;
                 }
                 if send(&mut socket, &msg).await.is_err() {
@@ -175,9 +187,11 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr) {
         }
     }
 
-    // However the loop ended, take this person out of their room.
+    // The connection dropped without LEAVE: keep their seat for a few
+    // seconds in case it was a network blip and they rejoin.
     if let Some(code) = conn.room.take() {
-        app.rooms.leave(&code, conn.id);
+        app.rooms
+            .disconnect(&code, conn.id, &conn.outbox, Instant::now());
     }
     tracing::info!(id = conn.id, "client disconnected");
 }
@@ -205,7 +219,7 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             if let Err(e) = app.guard.allow_attempt(conn.ip, Instant::now()) {
                 return error(e);
             }
-            let (code, pin) = app.rooms.create_room(conn.id, name, conn.outbox.clone());
+            let (code, pin, ticket) = app.rooms.create_room(conn.id, name, conn.outbox.clone());
             tracing::info!(id = conn.id, %code, "room created");
             conn.room = Some(code.clone());
             Some(ServerMsg::Created {
@@ -213,7 +227,31 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
                 pin,
                 id: conn.id,
                 ice_servers: ice_servers(),
+                ticket,
             })
+        }
+
+        ClientMsg::Rejoin { code, ticket } => {
+            if conn.room.is_some() {
+                return error(ErrorCode::BadRequest);
+            }
+            let Some(code) = normalize_code(&code) else {
+                return error(ErrorCode::BadRequest);
+            };
+            // Counts as a join attempt, so tickets can't be guessed quickly
+            // (not that 128 random bits could be).
+            if let Err(e) = app.guard.allow_attempt(conn.ip, Instant::now()) {
+                return error(e);
+            }
+            match app.rooms.rejoin(&code, &ticket, conn.outbox.clone()) {
+                Ok((reply, id)) => {
+                    tracing::info!(id, %code, "rejoined room");
+                    conn.id = id; // we're back in our old seat
+                    conn.room = Some(code);
+                    Some(reply)
+                }
+                Err(e) => error(e),
+            }
         }
 
         ClientMsg::Join { code, pin, name } => {

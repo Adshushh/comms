@@ -27,6 +27,19 @@ impl fmt::Debug for Pin {
     }
 }
 
+/// A secret that lets you take your seat back after a dropped connection
+/// (or move it to another tab) without the PIN. Like a coat-check ticket:
+/// whoever shows it gets the seat. Redacted in logs, like the PIN.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Ticket(pub String);
+
+impl fmt::Debug for Ticket {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Ticket(****)")
+    }
+}
+
 /// Messages the browser sends to the server.
 #[derive(Debug, Deserialize)]
 #[serde(
@@ -66,6 +79,11 @@ pub enum ClientMsg {
     Lock {
         locked: bool,
     },
+    /// Take your seat back (same id, name and host status) with your ticket.
+    Rejoin {
+        code: String,
+        ticket: Ticket,
+    },
     Leave,
 }
 
@@ -84,13 +102,19 @@ pub enum ServerMsg {
         id: PeerId,
         /// The creator needs these too, to connect to people who join later.
         ice_servers: Vec<IceServer>,
+        ticket: Ticket,
     },
+    /// Reply to `join`, and to `rejoin` (then `muted` and `locked` may be true).
     Joined {
         code: String,
         id: PeerId,
         host_id: PeerId,
         peers: Vec<PeerInfo>,
         ice_servers: Vec<IceServer>,
+        ticket: Ticket,
+        /// Your own mute state (it's kept across a rejoin).
+        muted: bool,
+        locked: bool,
     },
     Error {
         error: ErrorCode,
@@ -123,6 +147,9 @@ pub enum ServerMsg {
     RoomLocked {
         locked: bool,
     },
+    /// Your seat was taken over with your ticket (you opened the room in
+    /// another tab). This connection is no longer in the room.
+    Replaced,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -212,6 +239,9 @@ mod tests {
                 username: None,
                 credential: None,
             }],
+            ticket: Ticket("t0k3n".into()),
+            muted: false,
+            locked: false,
         };
         assert_eq!(
             serde_json::to_value(&msg).unwrap(),
@@ -221,7 +251,10 @@ mod tests {
                 "id": 2,
                 "hostId": 1,
                 "peers": [{"id": 1, "name": "Ana", "muted": false}],
-                "iceServers": [{"urls": ["stun:stun.example.com:3478"]}]
+                "iceServers": [{"urls": ["stun:stun.example.com:3478"]}],
+                "ticket": "t0k3n",
+                "muted": false,
+                "locked": false
             })
         );
     }
@@ -264,5 +297,23 @@ mod tests {
         };
         let printed = format!("{msg:?}");
         assert!(!printed.contains("4821"), "PIN leaked: {printed}");
+
+        let msg = ClientMsg::Rejoin {
+            code: "KXMRP".into(),
+            ticket: Ticket("s3cret".into()),
+        };
+        let printed = format!("{msg:?}");
+        assert!(!printed.contains("s3cret"), "ticket leaked: {printed}");
+    }
+
+    #[test]
+    fn parses_rejoin_and_serializes_replaced() {
+        let msg: ClientMsg =
+            serde_json::from_str(r#"{"type":"rejoin","code":"KXMRP","ticket":"abc"}"#).unwrap();
+        assert!(matches!(msg, ClientMsg::Rejoin { ticket, .. } if ticket == Ticket("abc".into())));
+        assert_eq!(
+            serde_json::to_string(&ServerMsg::Replaced).unwrap(),
+            r#"{"type":"replaced"}"#
+        );
     }
 }
