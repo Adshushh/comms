@@ -1,0 +1,99 @@
+/* Covers the whole screen, on top of the join form. */
+.screen {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  animation: appear 200ms ease both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.box {
+  width: 100%;
+  max-width: 26rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.1rem;
+  text-align: center;
+}
+
+.icon {
+  width: 44px;
+  height: 44px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.code {
+  margin: 0;
+  font-size: 0.85rem;
+  letter-spacing: 0.35em;
+  margin-right: -0.35em; /* letter-spacing adds space after the last letter */
+  opacity: 0.55;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: normal; /* the font is already heavy */
+  line-height: 1.35;
+  letter-spacing: 0.08em;
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.6rem;
+  letter-spacing: 0.14em;
+  line-height: 1.7;
+  opacity: 0.55;
+}
+
+.buttons {
+  width: 100%;
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+}
+
+.button {
+  flex: 1;
+  height: 3.25rem;
+  border: 1px solid color-mix(in srgb, var(--fg) 40%, transparent);
+  border-radius: 10px;
+  font-size: 0.8rem;
+  letter-spacing: 0.16em;
+}
+
+/* The main choice: swapped colours. */
+.fill {
+  border-color: var(--fg);
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.anyway {
+  margin-top: 0.4rem;
+  font-size: 0.55rem;
+  letter-spacing: 0.16em;
+  opacity: 0.45;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.button:focus-visible,
+.anyway:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}

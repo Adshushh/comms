@@ -6,10 +6,14 @@ import { ERROR_TEXT, type ClientMsg, type IceServer, type PeerId, type ServerMsg
 import { updateRoom, type Room } from './lib/room'
 import { loadSettings, saveSettings, type Settings } from './lib/settings'
 import { SpeakingDetector } from './lib/speaking'
+import { inRoomElsewhere, setTabRoom, takeSeat } from './lib/tabs'
 import { Voice, type SignalData } from './lib/voice'
 import Home from './pages/Home'
 import RoomPage from './pages/RoomPage'
 import SettingsPanel from './pages/SettingsPanel'
+import TabClash from './pages/TabClash'
+
+type JoinMsg = Extract<ClientMsg, { type: 'join' }>
 
 /** Top-level component: owns the server connection and shows home or room. */
 export default function App() {
@@ -20,6 +24,8 @@ export default function App() {
   const [myName, setMyName] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  // A join that's waiting on "already in this room in another tab?".
+  const [clash, setClash] = useState<JoinMsg | null>(null)
   // useRef holds a value that isn't drawn on screen, so changing it doesn't
   // re-render. Good for the connection object itself.
   const conn = useRef<Connection | null>(null)
@@ -43,6 +49,13 @@ export default function App() {
   // Push-to-talk: is the key (or the mic button) held down right now?
   const [talking, setTalking] = useState(false)
   const myIdRef = useRef<PeerId | null>(null)
+  // Our seat: the room code, our rejoin ticket, and our name. Used to get
+  // back in after a dropped connection, or to hand the seat to another tab.
+  const seat = useRef<{ code: string; ticket: string } | null>(null)
+  const myNameRef = useRef('')
+  // Connection dropped, trying to get back in (shown in the room).
+  const [reconnecting, setReconnecting] = useState(false)
+  const rejoining = useRef(false)
   // How loud our own mic is right now, for the level bar. useCallback keeps
   // it the same function between renders, so the bar's animation doesn't restart.
   const micLevel = useCallback(() => {
@@ -106,6 +119,10 @@ export default function App() {
     conn.current?.close()
     conn.current = null
     inRoom.current = false
+    seat.current = null
+    rejoining.current = false
+    setReconnecting(false)
+    setTabRoom(null)
     setRoom(null)
     setBusy(false)
     setError(message)
@@ -162,10 +179,47 @@ export default function App() {
     voice.current.handleSignal(from, data).catch((e) => console.warn('signal failed', e))
   }
 
+  /** Remember our seat, and tell the other tabs we're in this room. */
+  function claimRoom(code: string, ticket: string) {
+    seat.current = { code, ticket }
+    setTabRoom(code, { ticket, name: myNameRef.current })
+  }
+
+  /** The connection dropped. In a room: try to get back in. Otherwise: home. */
+  function lost() {
+    conn.current = null
+    if (inRoom.current && seat.current) void reconnect(seat.current)
+    else goHome('Connection lost')
+  }
+
+  /**
+   * Keep trying to reconnect (every 1.5s, for up to 20s, which is how long
+   * the server keeps our seat), then rejoin with our ticket. Voice lines go
+   * peer to peer, so they may keep working the whole time.
+   */
+  async function reconnect(mySeat: { code: string; ticket: string }) {
+    rejoining.current = true
+    setReconnecting(true)
+    const giveUpAt = Date.now() + 20_000
+    while (inRoom.current && Date.now() < giveUpAt) {
+      try {
+        const c = await openConnection(handleMessage, lost)
+        if (!inRoom.current) return c.close() // left meanwhile
+        conn.current = c
+        c.send({ type: 'rejoin', code: mySeat.code, ticket: mySeat.ticket })
+        return // the reply ("joined" or an error) arrives as a message
+      } catch {
+        await new Promise((r) => setTimeout(r, 1500)) // server unreachable: wait, retry
+      }
+    }
+    if (inRoom.current) goHome('Connection lost')
+  }
+
   function handleMessage(msg: ServerMsg) {
     switch (msg.type) {
       case 'created':
         inRoom.current = true
+        claimRoom(msg.code, msg.ticket)
         setScheme(loadSettings().theme ?? 'light')
         setRoom({
           code: msg.code,
@@ -181,15 +235,34 @@ export default function App() {
         break
       case 'joined':
         inRoom.current = true
+        claimRoom(msg.code, msg.ticket)
+        if (voice.current) {
+          // Back after a dropped connection: same seat, voice already running.
+          rejoining.current = false
+          setReconnecting(false)
+          setRoom(
+            (r) =>
+              r && {
+                ...r,
+                hostId: msg.hostId,
+                peers: msg.peers,
+                locked: msg.locked,
+                myMuted: msg.muted,
+              },
+          )
+          const ids = msg.peers.map((p) => p.id)
+          voice.current.rejoined(ids, msg.iceServers)
+          break
+        }
         setScheme(loadSettings().theme ?? 'dark')
         setRoom({
           code: msg.code,
           myId: msg.id,
           hostId: msg.hostId,
-          pin: null,
+          pin: null, // the host gets it in a pin-reset (only after a rejoin)
           peers: msg.peers,
-          myMuted: false,
-          locked: false, // you can only join an unlocked room
+          myMuted: msg.muted,
+          locked: msg.locked,
         })
         setBusy(false)
         // We're the newcomer, so we call everyone already here.
@@ -206,6 +279,11 @@ export default function App() {
         // Errors during create/join send you back to try again. (Once in a
         // room, errors only come from host actions; those come later.)
         if (!inRoom.current) goHome(ERROR_TEXT[msg.error])
+        // Couldn't rejoin (we were away too long and the seat is gone).
+        else if (rejoining.current) goHome('Connection lost')
+        break
+      case 'replaced':
+        goHome('You opened this room in another tab')
         break
       case 'kicked':
         goHome('You were removed from the room')
@@ -221,16 +299,40 @@ export default function App() {
     }
   }
 
-  /** Connect to the server and send the first message (create or join). */
+  /** GO was pressed: create, or join (after checking other tabs). */
   async function start(first: ClientMsg & { name: string }) {
     saveName(first.name) // remembered for next time
     setMyName(cleanName(first.name))
+    myNameRef.current = cleanName(first.name)
     setBusy(true)
     setError('')
+    if (first.type === 'join' && (await inRoomElsewhere(first.code.toUpperCase()))) {
+      setBusy(false)
+      setClash(first) // ask: use it here, or cancel?
+      return
+    }
+    void connect(first)
+  }
+
+  /**
+   * "Use here": take the other tab's seat with its ticket (the server then
+   * sends that tab home). If it has gone meanwhile, just join normally.
+   */
+  async function moveHere(first: JoinMsg) {
+    setClash(null)
+    setBusy(true)
+    const code = first.code.toUpperCase()
+    const theirs = await takeSeat(code)
+    if (!theirs) return void connect(first)
+    setMyName(theirs.name) // the seat keeps its name
+    myNameRef.current = theirs.name
+    void connect({ type: 'rejoin', code, ticket: theirs.ticket })
+  }
+
+  /** Connect to the server and send the first message (create or join). */
+  async function connect(first: ClientMsg) {
     try {
-      conn.current = await openConnection(handleMessage, () =>
-        goHome('Connection lost'),
-      )
+      conn.current = await openConnection(handleMessage, lost)
       conn.current.send(first)
     } catch {
       goHome("Can't reach the server")
@@ -278,6 +380,7 @@ export default function App() {
         onLock={(locked) => conn.current?.send({ type: 'lock', locked })}
         pushToTalk={settings.pushToTalk ? settings.pttKey : null}
         talking={talking}
+        reconnecting={reconnecting}
         onTalk={setTalking}
         onToggleMute={() => {
           const muted = !room.myMuted
@@ -293,12 +396,32 @@ export default function App() {
   }
 
   return (
-    <Home
-      busy={busy}
-      error={error}
-      onClearError={() => setError('')}
-      onCreate={(name) => start({ type: 'create', name })}
-      onJoin={(code, pin, name) => start({ type: 'join', code, pin, name })}
-    />
+    <>
+      <Home
+        busy={busy}
+        error={error}
+        onClearError={() => setError('')}
+        onCreate={(name) => start({ type: 'create', name })}
+        onJoin={(code, pin, name) => start({ type: 'join', code, pin, name })}
+      />
+      {/* Shown over the join form, so CANCEL leaves the form as it was. */}
+      {clash && (
+        <TabClash
+          code={clash.code.toUpperCase()}
+          onUseHere={() => moveHere(clash)}
+          onCancel={() => setClash(null)}
+          // Local testing only: two tabs in one room is how voice gets tested.
+          onJoinAnyway={
+            import.meta.env.DEV
+              ? () => {
+                  setClash(null)
+                  setBusy(true)
+                  void connect(clash)
+                }
+              : undefined
+          }
+        />
+      )}
+    </>
   )
 }

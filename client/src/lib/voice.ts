@@ -117,6 +117,10 @@ export class Voice {
 
   /** A setup message from someone (their offer, answer or ICE candidate). */
   async handleSignal(from: PeerId, data: SignalData) {
+    // A fresh offer from someone we already had a line with means they
+    // reconnected (or moved tabs): their old line is dead, start over.
+    const isOffer = 'sdp' in data && data.sdp.type === 'offer'
+    if (isOffer && this.lines.get(from)?.pc.remoteDescription) this.hangUp(from, true)
     // An offer from someone new means they're calling us: open a line.
     const line = this.lines.get(from) ?? this.open(from)
     const { pc } = line
@@ -136,15 +140,32 @@ export class Voice {
     }
   }
 
-  /** Someone left: close their line. */
-  hangUp(id: PeerId) {
+  /** Someone left: close their line. `keepVolume` when it's about to be re-made. */
+  hangUp(id: PeerId, keepVolume = false) {
     const line = this.lines.get(id)
     if (!line) return
     line.pc.close()
     line.gain?.disconnect()
     line.audio.srcObject = null
     this.lines.delete(id)
-    this.volumes.delete(id)
+    if (!keepVolume) this.volumes.delete(id)
+  }
+
+  /**
+   * We got back into the room after a dropped connection. `peerIds` is who's
+   * there now. Lines still connected are kept (audio goes peer to peer, so it
+   * may never have stopped); the rest are called again, as a newcomer would.
+   */
+  rejoined(peerIds: PeerId[], iceServers: IceServer[]) {
+    this.iceServers = iceServers
+    for (const id of [...this.lines.keys()]) {
+      if (!peerIds.includes(id)) this.hangUp(id) // left while we were away
+    }
+    for (const id of peerIds) {
+      if (this.lines.get(id)?.pc.connectionState === 'connected') continue
+      this.hangUp(id, true)
+      this.call(id).catch((e) => console.warn('call failed', e))
+    }
   }
 
   /** Muting just stops sending sound; the lines stay open. */

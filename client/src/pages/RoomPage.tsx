@@ -20,6 +20,8 @@ type Props = {
   pushToTalk: string | null
   /** Push-to-talk: key or mic button held right now. */
   talking: boolean
+  /** The connection dropped and we're trying to get back in. */
+  reconnecting: boolean
   onTalk: (talking: boolean) => void
   onToggleMute: () => void
   onLeave: () => void
@@ -134,7 +136,13 @@ export default function RoomPage(props: Props) {
       </div>
 
       <footer className={`${styles.controls} ${selected || leaving ? styles.open : ''}`}>
-        {leaving ? (
+        {props.reconnecting ? (
+          // Voice may well keep working meanwhile (it goes peer to peer).
+          <div className={styles.panel} role="status">
+            <p className={styles.ask}>RECONNECTING…</p>
+            <p className={styles.small}>CONNECTION DROPPED. HOLD ON</p>
+          </div>
+        ) : leaving ? (
           <div className={styles.panel}>
             <p className={styles.ask}>LEAVE ROOM?</p>
             {isHost && room.peers.length > 0 && (
