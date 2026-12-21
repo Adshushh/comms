@@ -39,25 +39,13 @@
 /* The word itself. letter-spacing also adds space after the last letter, which
    would push the word off-centre; the negative margin cancels that out. */
 .label {
-  position: relative;
   margin-right: -0.1em;
 }
 
-/* Keyboard users: a thin line under the focused word shows which half Space or
-   Enter will press. (Mouse and touch users never see it.) It's drawn with
-   ::after rather than text-decoration so it stops at the last letter. */
+/* No visible focus indicator (design choice). Keyboard users can still Tab
+   between the halves and press Space or Enter. */
 .half:focus-visible {
   outline: none;
-}
-
-.half:focus-visible .label::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0.1em;
-  bottom: -0.12em;
-  height: 0.06em;
-  background: currentColor; /* same colour as the text */
 }
 
 /* Phones (narrow screens): stack the halves top and bottom. */
