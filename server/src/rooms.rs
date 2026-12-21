@@ -89,6 +89,18 @@ impl Room {
         }
         true
     }
+
+    /// Replace the PIN with a different random one, and return it.
+    fn new_pin(&mut self) -> Pin {
+        let pin = loop {
+            let pin = random_pin();
+            if pin != self.pin {
+                break pin;
+            }
+        };
+        self.pin = pin.clone();
+        pin
+    }
 }
 
 /// All rooms, plus the peer id counter. One copy, shared by all connections.
@@ -223,8 +235,10 @@ impl Rooms {
         room.broadcast(id, &ServerMsg::PeerMuted { id, muted });
     }
 
-    /// Host only: remove `target` from the room.
-    pub fn kick(&self, code: &str, by: PeerId, target: PeerId) -> Result<(), ErrorCode> {
+    /// Host only: remove `target` from the room. The room also gets a new
+    /// PIN, so they can't just rejoin with the old one. Returns the new PIN
+    /// (for the host).
+    pub fn kick(&self, code: &str, by: PeerId, target: PeerId) -> Result<Pin, ErrorCode> {
         let mut rooms = self.rooms.lock().unwrap();
         let room = rooms.get_mut(code).ok_or(ErrorCode::NotFound)?;
         if room.host != by || target == by {
@@ -234,7 +248,7 @@ impl Rooms {
         let member = member.ok_or(ErrorCode::BadRequest)?;
         member.send(ServerMsg::Kicked);
         room.remove(target);
-        Ok(())
+        Ok(room.new_pin())
     }
 
     /// Host only: give the room a new PIN. People already inside stay;
@@ -245,14 +259,7 @@ impl Rooms {
         if room.host != by {
             return Err(ErrorCode::BadRequest);
         }
-        let new_pin = loop {
-            let pin = random_pin();
-            if pin != room.pin {
-                break pin;
-            }
-        };
-        room.pin = new_pin.clone();
-        Ok(new_pin)
+        Ok(room.new_pin())
     }
 
     #[cfg(test)]
@@ -502,9 +509,15 @@ mod tests {
         state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
 
         assert_eq!(state.kick(&code, 2, 1), Err(ErrorCode::BadRequest)); // Ben isn't host
-        assert_eq!(state.kick(&code, 1, 2), Ok(()));
+        let new_pin = state.kick(&code, 1, 2).unwrap();
         assert!(matches!(ben_inbox.try_recv(), Ok(ServerMsg::Kicked)));
         assert_eq!(state.kick(&code, 1, 2), Err(ErrorCode::BadRequest)); // already gone
+
+        // Kicking changed the PIN: Ben can't come back with the old one.
+        assert_ne!(new_pin, pin);
+        let rejoin = |p| state.join(&code, p, 3, "Ben".into(), outbox().0);
+        assert_eq!(rejoin(&pin).unwrap_err(), ErrorCode::BadPin);
+        assert!(rejoin(&new_pin).is_ok());
     }
 
     #[test]

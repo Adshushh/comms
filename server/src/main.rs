@@ -280,9 +280,10 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
                 return error(ErrorCode::BadRequest);
             };
             match app.rooms.kick(code, conn.id, id) {
-                Ok(()) => {
+                // The room got a new PIN; tell the host what it is.
+                Ok(pin) => {
                     tracing::info!(id = conn.id, kicked = id, "kicked");
-                    None
+                    Some(ServerMsg::PinReset { pin })
                 }
                 Err(e) => error(e),
             }

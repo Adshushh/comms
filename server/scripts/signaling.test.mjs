@@ -180,15 +180,26 @@ test("host can kick and reset the PIN; others can't", async (t) => {
   host.client.send({ type: "kick", id: cat.reply.id });
   assert.deepEqual(await cat.client.next(), { type: "kicked" });
   assert.deepEqual(await ben.client.next(), { type: "peer-left", id: cat.reply.id });
-  assert.deepEqual(await host.client.next(), { type: "peer-left", id: cat.reply.id });
+  // The host hears that Cat left, and gets the new PIN kicking made
+  // (these two can arrive in either order).
+  const hostGot = [await host.client.next(), await host.client.next()];
+  assert.ok(hostGot.some((m) => m.type === "peer-left" && m.id === cat.reply.id));
+  const afterKick = hostGot.find((m) => m.type === "pin-reset");
+  assert.ok(afterKick, "host should get pin-reset after a kick");
+  assert.notEqual(afterKick.pin, host.pin);
+  await ben.client.expectSilence(); // only the host is told the new PIN
+
+  // Cat can't come back with the old PIN.
+  const back = await joinRoom(t, url, host.code, host.pin, "Cat");
+  assert.deepEqual(back.reply, { type: "error", error: "BAD_PIN" });
 
   host.client.send({ type: "reset-pin" });
   const reset = await host.client.next();
   assert.equal(reset.type, "pin-reset");
-  assert.notEqual(reset.pin, host.pin);
-  await ben.client.expectSilence(); // only the host is told the new PIN
+  assert.notEqual(reset.pin, afterKick.pin);
+  await ben.client.expectSilence();
 
-  const old = await joinRoom(t, url, host.code, host.pin, "Dan");
+  const old = await joinRoom(t, url, host.code, afterKick.pin, "Dan");
   assert.deepEqual(old.reply, { type: "error", error: "BAD_PIN" });
   const fresh = await joinRoom(t, url, host.code, reset.pin, "Dan");
   assert.equal(fresh.reply.type, "joined");
