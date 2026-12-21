@@ -83,16 +83,16 @@ impl Room {
     }
 }
 
-/// Everything the server remembers. One copy, shared by all connections.
+/// All rooms, plus the peer id counter. One copy, shared by all connections.
 #[derive(Default)]
-pub struct AppState {
+pub struct Rooms {
     rooms: Mutex<HashMap<String, Room>>,
     /// Counter for handing out peer ids. "Atomic" means many tasks can
     /// increment it at once without a lock and still never get the same number.
     next_id: AtomicU64,
 }
 
-impl AppState {
+impl Rooms {
     /// A fresh id for a new connection: 1, 2, 3, ...
     pub fn new_peer_id(&self) -> PeerId {
         self.next_id.fetch_add(1, Ordering::Relaxed) + 1
@@ -342,7 +342,7 @@ mod tests {
 
     #[test]
     fn join_tells_existing_members() {
-        let state = AppState::default();
+        let state = Rooms::default();
         let (host_box, mut host_inbox) = outbox();
         let (code, pin) = state.create_room(1, "Ana".into(), host_box);
 
@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn join_errors() {
-        let state = AppState::default();
+        let state = Rooms::default();
         let (code, pin) = state.create_room(1, "Ana".into(), outbox().0);
 
         let wrong = Pin(if pin.0 == "0000" { "1111" } else { "0000" }.into());
@@ -379,7 +379,7 @@ mod tests {
 
     #[test]
     fn room_is_deleted_when_last_member_leaves() {
-        let state = AppState::default();
+        let state = Rooms::default();
         let (code, _pin) = state.create_room(1, "Ana".into(), outbox().0);
         assert_eq!(state.room_count(), 1);
 
@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn host_leaving_hands_over_to_oldest() {
-        let state = AppState::default();
+        let state = Rooms::default();
         let (code, pin) = state.create_room(1, "Ana".into(), outbox().0);
         let (ben_box, mut ben_inbox) = outbox();
         state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
@@ -403,7 +403,7 @@ mod tests {
 
     #[test]
     fn signals_only_reach_the_same_room() {
-        let state = AppState::default();
+        let state = Rooms::default();
         let (code, pin) = state.create_room(1, "Ana".into(), outbox().0);
         let (ben_box, mut ben_inbox) = outbox();
         state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
@@ -420,7 +420,7 @@ mod tests {
 
     #[test]
     fn mute_is_broadcast() {
-        let state = AppState::default();
+        let state = Rooms::default();
         let (ana_box, mut ana_inbox) = outbox();
         let (code, pin) = state.create_room(1, "Ana".into(), ana_box);
         state.join(&code, &pin, 2, "Ben".into(), outbox().0).unwrap();
@@ -432,7 +432,7 @@ mod tests {
 
     #[test]
     fn only_host_can_kick() {
-        let state = AppState::default();
+        let state = Rooms::default();
         let (code, pin) = state.create_room(1, "Ana".into(), outbox().0);
         let (ben_box, mut ben_inbox) = outbox();
         state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
@@ -445,7 +445,7 @@ mod tests {
 
     #[test]
     fn reset_pin_locks_out_old_pin() {
-        let state = AppState::default();
+        let state = Rooms::default();
         let (code, old_pin) = state.create_room(1, "Ana".into(), outbox().0);
         state.join(&code, &old_pin, 2, "Ben".into(), outbox().0).unwrap();
 
@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn peer_ids_are_unique() {
-        let state = AppState::default();
+        let state = Rooms::default();
         assert_ne!(state.new_peer_id(), state.new_peer_id());
     }
 }

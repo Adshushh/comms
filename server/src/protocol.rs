@@ -8,9 +8,6 @@
 //!   - `rename_all = "kebab-case"` maps `ResetPin` -> `"reset-pin"`.
 //!   - `rename_all_fields = "camelCase"` maps `host_id` -> `"hostId"`.
 
-// Most server messages aren't sent yet; they will be once room logic lands.
-#![allow(dead_code)]
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;

@@ -6,19 +6,29 @@
 
 mod protocol;
 mod rooms;
+mod security;
 
 use axum::{
     Router,
-    extract::State,
+    extract::{ConnectInfo, State},
     extract::ws::{Message, WebSocket, WebSocketUpgrade},
     response::Response,
     routing::get,
 };
 use protocol::{ClientMsg, ErrorCode, PeerId, ServerMsg};
-use rooms::{AppState, Outbox, clean_name, normalize_code, valid_pin};
-use std::net::SocketAddr;
+use rooms::{Outbox, Rooms, clean_name, normalize_code, valid_pin};
+use security::Guard;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
+
+/// Everything the server remembers. One copy, shared by all connections.
+#[derive(Default)]
+struct App {
+    rooms: Rooms,
+    guard: Guard,
+}
 
 // `#[tokio::main]` turns `main` into an async function by starting the tokio
 // runtime (an event loop + thread pool), similar to `asyncio.run(main())`.
@@ -30,13 +40,24 @@ async fn main() {
     // The shared state. `Arc` = "atomically reference counted": a pointer
     // that many tasks can hold at once. Every connection gets a cheap copy of
     // the pointer, and they all see the same rooms.
-    let state = Arc::new(AppState::default());
+    let app = Arc::new(App::default());
+
+    // Background task: once a minute, forget old lockout/rate-limit entries.
+    // `tokio::spawn` starts a task that runs alongside everything else.
+    let pruner = app.clone();
+    tokio::spawn(async move {
+        let mut every_minute = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            every_minute.tick().await;
+            pruner.guard.prune(Instant::now());
+        }
+    });
 
     // A Router maps URL paths to handler functions (like Flask routes).
-    // `.with_state` makes `state` available to every handler.
-    let app = Router::new()
+    // `.with_state` makes `app` available to every handler.
+    let router = Router::new()
         .route("/ws", get(ws_handler))
-        .with_state(state);
+        .with_state(app);
 
     // Port comes from the PORT env var, defaulting to 8080.
     let port: u16 = std::env::var("PORT")
@@ -49,16 +70,25 @@ async fn main() {
         .unwrap_or_else(|e| panic!("failed to bind {addr}: {e}"));
     tracing::info!("listening on ws://{addr}/ws");
 
-    axum::serve(listener, app).await.expect("server error");
+    // `with_connect_info` lets handlers see each client's IP address.
+    let service = router.into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service).await.expect("server error");
 }
 
 /// Runs on an HTTP GET to `/ws`. A WebSocket starts life as a normal HTTP
 /// request with an "Upgrade" header; `WebSocketUpgrade` completes that
 /// handshake and then hands us the open socket in `handle_socket`.
-async fn ws_handler(State(state): State<Arc<AppState>>, ws: WebSocketUpgrade) -> Response {
+async fn ws_handler(
+    State(app): State<Arc<App>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    // TODO(deploy): behind Caddy every connection comes from Caddy's IP, so
+    // the real client IP will have to be read from the X-Forwarded-For header.
+    let ip = addr.ip();
     // `move |socket| ...` is a closure (like a Python lambda) that takes
-    // ownership of `state` so the new task can keep using it.
-    ws.on_upgrade(move |socket| handle_socket(socket, state))
+    // ownership of `app` and `ip` so the new task can keep using them.
+    ws.on_upgrade(move |socket| handle_socket(socket, app, ip))
 }
 
 /// How many messages can wait in one connection's outbox.
@@ -67,6 +97,7 @@ const OUTBOX_SIZE: usize = 64;
 /// What we know about one connection.
 struct Conn {
     id: PeerId,
+    ip: IpAddr,
     /// The room this connection is in, if any.
     /// `Option` is Rust's version of "a value or None".
     room: Option<String>,
@@ -78,11 +109,11 @@ struct Conn {
 /// One of these runs per connected client, as its own lightweight tokio
 /// "task" (a green thread). Thousands can run on a handful of OS threads,
 /// because each one yields at every `.await` while it waits for the network.
-async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
+async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr) {
     // `outbox` is the sending end (given to rooms), `inbox` the receiving end
     // (only this task reads it).
     let (outbox, mut inbox) = mpsc::channel::<ServerMsg>(OUTBOX_SIZE);
-    let mut conn = Conn { id: state.new_peer_id(), room: None, outbox };
+    let mut conn = Conn { id: app.rooms.new_peer_id(), ip, room: None, outbox };
     tracing::info!(id = conn.id, "client connected");
 
     loop {
@@ -94,7 +125,7 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                 let Some(Ok(msg)) = incoming else { break };
                 match msg {
                     Message::Text(text) => {
-                        if let Some(reply) = handle_text(&state, &mut conn, &text)
+                        if let Some(reply) = handle_text(&app, &mut conn, &text)
                             && send(&mut socket, &reply).await.is_err()
                         {
                             break; // client went away mid-send
@@ -120,7 +151,7 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
 
     // However the loop ended, take this person out of their room.
     if let Some(code) = conn.room.take() {
-        state.leave(&code, conn.id);
+        app.rooms.leave(&code, conn.id);
     }
     tracing::info!(id = conn.id, "client disconnected");
 }
@@ -128,7 +159,7 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
 /// Decide what to do with one text message. Returns the reply to send back
 /// to this client, if there is one. Plain (non-async) code: all the rules
 /// live here and in `rooms.rs`, away from the networking.
-fn handle_text(state: &AppState, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
+fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
     let msg = match serde_json::from_str::<ClientMsg>(text) {
         Ok(msg) => msg,
         Err(e) => {
@@ -142,7 +173,10 @@ fn handle_text(state: &AppState, conn: &mut Conn, text: &str) -> Option<ServerMs
             if conn.room.is_some() {
                 return error(ErrorCode::BadRequest); // already in a room
             }
-            let (code, pin) = state.create_room(conn.id, clean_name(&name), conn.outbox.clone());
+            if let Err(e) = app.guard.allow_attempt(conn.ip, Instant::now()) {
+                return error(e);
+            }
+            let (code, pin) = app.rooms.create_room(conn.id, clean_name(&name), conn.outbox.clone());
             tracing::info!(id = conn.id, %code, "room created");
             conn.room = Some(code.clone());
             Some(ServerMsg::Created { code, pin, id: conn.id })
@@ -158,11 +192,25 @@ fn handle_text(state: &AppState, conn: &mut Conn, text: &str) -> Option<ServerMs
             if !valid_pin(&pin) {
                 return error(ErrorCode::BadRequest);
             }
-            match state.join(&code, &pin, conn.id, clean_name(&name), conn.outbox.clone()) {
+            let now = Instant::now();
+            // Rate limit first, then lockout, and only then look at the PIN.
+            let checks = app
+                .guard
+                .allow_attempt(conn.ip, now)
+                .and_then(|()| app.guard.check_locked(conn.ip, &code, now));
+            if let Err(e) = checks {
+                return error(e);
+            }
+            match app.rooms.join(&code, &pin, conn.id, clean_name(&name), conn.outbox.clone()) {
                 Ok(reply) => {
                     tracing::info!(id = conn.id, %code, "joined room");
                     conn.room = Some(code);
                     Some(reply)
+                }
+                Err(ErrorCode::BadPin) => {
+                    tracing::info!(id = conn.id, %code, "wrong PIN");
+                    app.guard.record_wrong_pin(conn.ip, &code, now);
+                    error(ErrorCode::BadPin)
                 }
                 Err(e) => error(e),
             }
@@ -171,7 +219,7 @@ fn handle_text(state: &AppState, conn: &mut Conn, text: &str) -> Option<ServerMs
         ClientMsg::Leave => {
             // The connection stays open, so they can create or join again.
             if let Some(code) = conn.room.take() {
-                state.leave(&code, conn.id);
+                app.rooms.leave(&code, conn.id);
             }
             None
         }
@@ -180,7 +228,7 @@ fn handle_text(state: &AppState, conn: &mut Conn, text: &str) -> Option<ServerMs
             let Some(code) = &conn.room else {
                 return error(ErrorCode::BadRequest);
             };
-            state.relay(code, conn.id, to, data);
+            app.rooms.relay(code, conn.id, to, data);
             None
         }
 
@@ -188,7 +236,7 @@ fn handle_text(state: &AppState, conn: &mut Conn, text: &str) -> Option<ServerMs
             let Some(code) = &conn.room else {
                 return error(ErrorCode::BadRequest);
             };
-            state.set_muted(code, conn.id, muted);
+            app.rooms.set_muted(code, conn.id, muted);
             None
         }
 
@@ -196,7 +244,7 @@ fn handle_text(state: &AppState, conn: &mut Conn, text: &str) -> Option<ServerMs
             let Some(code) = &conn.room else {
                 return error(ErrorCode::BadRequest);
             };
-            match state.kick(code, conn.id, id) {
+            match app.rooms.kick(code, conn.id, id) {
                 Ok(()) => {
                     tracing::info!(id = conn.id, kicked = id, "kicked");
                     None
@@ -209,7 +257,7 @@ fn handle_text(state: &AppState, conn: &mut Conn, text: &str) -> Option<ServerMs
             let Some(code) = &conn.room else {
                 return error(ErrorCode::BadRequest);
             };
-            match state.reset_pin(code, conn.id) {
+            match app.rooms.reset_pin(code, conn.id) {
                 Ok(pin) => Some(ServerMsg::PinReset { pin }),
                 Err(e) => error(e),
             }
