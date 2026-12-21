@@ -45,7 +45,7 @@ export default function RoomPage(props: Props) {
 
   const [selectedId, setSelectedId] = useState<PeerId | null>(null)
   const [showSettings, setShowSettings] = useState(false)
-  // ← was tapped: the bottom bar asks "LEAVE ROOM?" before you go.
+  // Exit was tapped: the bottom bar asks "LEAVE ROOM?" before you go.
   const [leaving, setLeaving] = useState(false)
   // If they leave while selected, the panel simply closes.
   const selected = room.peers.find((p) => p.id === selectedId) ?? null
@@ -65,12 +65,6 @@ export default function RoomPage(props: Props) {
   return (
     <main className={`${styles.room} ${scheme}`}>
       <header className={styles.bar}>
-        <BackButton
-          onClick={() => {
-            setSelectedId(null)
-            setLeaving(true)
-          }}
-        />
         <div className={styles.code}>
           {/* The lock shows for everyone while the host has the room locked. */}
           <span className={styles.codeLine}>
@@ -145,7 +139,9 @@ export default function RoomPage(props: Props) {
               </button>
               {/* No red allowed: an icon, clear wording and a filled button. */}
               <button className={`${styles.button} ${styles.fill}`} onClick={props.onLeave}>
-                <ExitIcon />
+                <span className={styles.buttonIcon}>
+                  <ExitIcon />
+                </span>
                 LEAVE
               </button>
             </div>
@@ -166,14 +162,28 @@ export default function RoomPage(props: Props) {
             onClose={() => setSelectedId(null)}
           />
         ) : (
-          <button
-            className={styles.mic}
-            onClick={props.onToggleMute}
-            aria-label={room.myMuted ? 'Unmute' : 'Mute'}
-            aria-pressed={room.myMuted}
-          >
-            <MicIcon off={room.myMuted} />
-          </button>
+          // Mic in the middle; exit beside it (an empty twin on the left keeps the mic centred).
+          <div className={styles.barRow}>
+            <span className={styles.barSlot} />
+            <button
+              className={styles.mic}
+              onClick={props.onToggleMute}
+              aria-label={room.myMuted ? 'Unmute' : 'Mute'}
+              aria-pressed={room.myMuted}
+            >
+              <MicIcon off={room.myMuted} />
+            </button>
+            <button
+              className={`${styles.barSlot} ${styles.exit}`}
+              onClick={() => {
+                setSelectedId(null)
+                setLeaving(true)
+              }}
+              aria-label="Leave room"
+            >
+              <ExitIcon />
+            </button>
+          </div>
         )}
       </footer>
     </main>
@@ -329,7 +339,7 @@ function InviteButton({ code, pin }: { code: string; pin: string }) {
 /** A door with an arrow going out of it: leave. */
 function ExitIcon() {
   return (
-    <svg className={styles.buttonIcon} viewBox="0 0 24 24" aria-hidden="true">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
       <path d="M16 17l5-5-5-5M21 12H9" />
     </svg>

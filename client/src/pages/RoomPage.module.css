@@ -282,6 +282,10 @@
 
 /* Icon inside a text button (LEAVE). */
 .buttonIcon {
+  display: flex;
+}
+
+.buttonIcon svg {
   width: 1.3em;
   height: 1.3em;
   fill: none;
@@ -289,6 +293,44 @@
   stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* Bottom bar: [ space ] [ mic ] [ exit ]. The two sides are the same width,
+   so the mic stays dead centre. */
+.barRow {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+.barSlot {
+  width: 48px;
+  height: 48px;
+}
+
+.exit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 150ms ease;
+}
+
+.exit:hover {
+  opacity: 0.6;
+}
+
+.exit svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.exit:focus-visible {
+  outline: none;
 }
 
 /* Gear, top-right, for everyone. Mirrors the ← on the left. */
