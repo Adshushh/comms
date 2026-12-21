@@ -140,9 +140,16 @@ test("when the host leaves, the oldest member becomes host", async (t) => {
   const cat = await joinRoom(t, url, host.code, host.pin, "Cat");
   await cat.client.expectSilence();
 
+  await ben.client.next(); // Cat joined
+
   host.client.send({ type: "leave" });
   assert.deepEqual(await cat.client.next(), { type: "peer-left", id: host.id });
   assert.deepEqual(await cat.client.next(), { type: "host-changed", id: ben.reply.id });
+  await cat.client.expectSilence(); // only the new host gets the PIN
+
+  assert.deepEqual(await ben.client.next(), { type: "peer-left", id: host.id });
+  assert.deepEqual(await ben.client.next(), { type: "host-changed", id: ben.reply.id });
+  assert.deepEqual(await ben.client.next(), { type: "pin-reset", pin: host.pin });
 });
 
 test("the room is deleted when the last person leaves", async (t) => {

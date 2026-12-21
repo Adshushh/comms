@@ -82,6 +82,10 @@ impl Room {
         {
             self.host = oldest.id;
             self.broadcast(id, &ServerMsg::HostChanged { id: oldest.id });
+            // The new host needs the PIN to invite people or reset it.
+            oldest.send(ServerMsg::PinReset {
+                pin: self.pin.clone(),
+            });
         }
         true
     }
@@ -441,6 +445,11 @@ mod tests {
         assert!(matches!(
             ben_inbox.try_recv(),
             Ok(ServerMsg::HostChanged { id: 2 })
+        ));
+        // The new host is told the PIN.
+        assert!(matches!(
+            ben_inbox.try_recv(),
+            Ok(ServerMsg::PinReset { pin: p }) if p == pin
         ));
     }
 
