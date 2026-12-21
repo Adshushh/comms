@@ -16,7 +16,24 @@
   font-family: var(--font-display);
   font-size: clamp(2.5rem, 8vw, 6rem); /* scales with screen width, within limits */
   letter-spacing: 0.1em;
-  transition: flex-grow 250ms ease;
+  transition:
+    flex-grow 300ms ease,
+    flex-basis 300ms ease,
+    font-size 300ms ease;
+}
+
+/* The JOIN half is a <section> (a button can't contain inputs), so this inner
+   button fills it while the form is closed. */
+.fill {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fill:focus-visible {
+  outline: none;
 }
 
 .create {
@@ -48,9 +65,29 @@
   outline: none;
 }
 
+/* JOIN is open: CREATE shrinks to a narrow strip, JOIN takes the rest. */
+.joining .create {
+  flex-grow: 0.25;
+  font-size: clamp(1.25rem, 2.5vw, 2rem);
+}
+
 /* Phones (narrow screens): stack the halves top and bottom. */
 @media (max-width: 640px) {
   .home {
     flex-direction: column;
+  }
+
+  /* With JOIN open, CREATE becomes a thin bar at the top, leaving room for
+     the on-screen keyboard. */
+  .joining .create {
+    flex: 0 0 4rem;
+    font-size: 1.25rem;
+  }
+}
+
+/* People who've asked their OS for less motion get no animations. */
+@media (prefers-reduced-motion: reduce) {
+  .half {
+    transition: none;
   }
 }

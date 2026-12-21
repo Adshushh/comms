@@ -1,0 +1,83 @@
+.form {
+  width: min(320px, 100% - 3rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  animation: appear 250ms ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .form {
+    animation: none;
+  }
+}
+
+/* Fade and slide up slightly when the panel opens. */
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+.title {
+  font-family: var(--font-display);
+  font-size: 2.25rem;
+  letter-spacing: 0.1em;
+  margin: 0 -0.1em 0.75rem 0;
+}
+
+.title:focus-visible {
+  outline: none;
+}
+
+.input {
+  height: 3.5rem;
+  border: 1px solid rgb(236 235 230 / 30%);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--white);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 1.5rem;
+  letter-spacing: 0.4em;
+  text-indent: 0.4em; /* balances the letter-spacing so text stays centred */
+  text-align: center;
+  outline: none;
+  transition: border-color 150ms ease;
+}
+
+.input::placeholder {
+  color: rgb(236 235 230 / 35%);
+}
+
+.input:focus {
+  border-color: var(--white);
+}
+
+.go {
+  height: 3.5rem;
+  margin-top: 0.4rem;
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--black);
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  letter-spacing: 0.15em;
+  transition: transform 100ms ease;
+}
+
+.go:active {
+  transform: scale(0.98);
+}
+
+.go:focus-visible {
+  outline: none;
+}
+
+.error {
+  min-height: 1.4em; /* reserve the space so the layout doesn't jump */
+  margin: 0;
+  font-size: 0.9rem;
+  text-align: center;
+  color: rgb(236 235 230 / 65%);
+}
