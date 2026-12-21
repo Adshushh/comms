@@ -1,14 +1,64 @@
-/* Colours come from --fg / --bg (see index.css): faded lines are the text
-   colour mixed with transparent. */
+/* Colours come from --fg / --bg (see index.css). Faded colours are the text
+   colour mixed into the background. */
+
 .room {
-  position: relative; /* so the ← sits in the corner */
-  min-height: 100dvh;
+  position: relative;
+  height: 100dvh;
+  overflow: hidden;
+  /* Makes the room a "container", so names can size by its width (cqi). */
+  container-type: inline-size;
+}
+
+/* The blocks sit 1px apart; the grid's own background shows through those
+   gaps as thin divider lines. Columns and rows are set inline (see gridFor). */
+.grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: 1px;
+  background: color-mix(in srgb, var(--fg) 18%, var(--bg));
+}
+
+.block {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2.5rem;
-  padding: 3rem 1.5rem;
-  animation: appear 250ms ease both;
+  justify-content: center;
+  gap: 0.6rem;
+  background: var(--bg);
+  /* A block fades in when it first appears (i.e. when someone joins). */
+  animation: appear 300ms ease both;
+}
+
+/* Speaking: an outline exactly on the block's edge, covering the divider
+   lines around it. z-index lifts it above the neighbouring blocks. */
+.speaking {
+  outline: 2px solid var(--fg);
+  outline-offset: -1px;
+  z-index: 1;
+}
+
+.name {
+  /* Same size for everyone: sized for the narrowest block, i.e. the room's
+     width split by the most blocks in any row (--most, set in RoomPage).
+     That leaves room for a 12-letter name. At most 2.4rem. */
+  font-size: min(2.4rem, calc(8cqi / var(--most)));
+  letter-spacing: 0.1em;
+  margin-right: -0.1em; /* cancels the trailing letter-space so it's centred */
+  white-space: nowrap;
+}
+
+.tags {
+  font-size: 0.65rem;
+  letter-spacing: 0.2em;
+  color: color-mix(in srgb, var(--fg) 50%, transparent);
+}
+
+.muted .name {
+  opacity: 0.4;
 }
 
 @keyframes appear {
@@ -17,61 +67,89 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .room {
-    animation: none;
-  }
-}
-
-.header {
+/* Top bar: ← (from BackButton) left, room code centre, INVITE right.
+   z-index keeps them above a speaking outline. */
+.code {
+  position: absolute;
+  top: 1.4rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.5rem;
-}
-
-.code {
-  font-size: 2.5rem;
-  letter-spacing: 0.3em;
-  text-indent: 0.3em;
+  gap: 0.25rem;
+  /* Covers the divider lines behind the code. */
+  padding: 0.3rem 0.6rem;
+  background: var(--bg);
+  font-size: 0.95rem;
+  letter-spacing: 0.25em;
+  margin-right: -0.25em;
+  pointer-events: none;
 }
 
 .pin {
-  font-size: 1rem;
+  font-size: 0.65rem;
   letter-spacing: 0.2em;
-  color: color-mix(in srgb, var(--fg) 60%, transparent);
+  color: color-mix(in srgb, var(--fg) 55%, transparent);
 }
 
-.people {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  width: min(320px, 100%);
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+.invite {
+  position: absolute;
+  top: 1.1rem;
+  right: 1rem;
+  z-index: 2;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 0.65rem;
+  letter-spacing: 0.18em;
 }
 
-.people li {
+/* Mic: filled (swapped colours) while live, an outline when muted. */
+.mic {
+  position: absolute;
+  bottom: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 0.9rem 1rem;
-  border: 1px solid color-mix(in srgb, var(--fg) 20%, transparent);
-  border-radius: 10px;
+  justify-content: center;
+  background: var(--fg);
+  color: var(--bg);
+  border: 2px solid var(--fg);
+  transition:
+    background 150ms ease,
+    color 150ms ease;
 }
 
-.tag {
-  font-size: 0.7rem;
-  letter-spacing: 0.15em;
-  color: color-mix(in srgb, var(--fg) 60%, transparent);
+.micOff {
+  background: var(--bg);
+  color: var(--fg);
 }
 
-.leave {
-  margin-top: auto;
-  width: min(320px, 100%);
-  height: 3.5rem;
-  border: 1px solid color-mix(in srgb, var(--fg) 60%, transparent);
-  border-radius: 10px;
-  letter-spacing: 0.15em;
+.mic svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mic:focus-visible,
+.invite:focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .block {
+    animation: none;
+  }
 }

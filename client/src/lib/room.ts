@@ -9,6 +9,8 @@ export type Room = {
   pin: string | null
   /** Everyone else in the room, oldest first. */
   peers: PeerInfo[]
+  /** Whether I've muted myself. */
+  myMuted: boolean
 }
 
 /**

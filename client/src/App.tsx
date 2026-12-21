@@ -37,13 +37,20 @@ export default function App() {
       case 'created':
         inRoom.current = true
         setScheme('light')
-        setRoom({ code: msg.code, myId: msg.id, hostId: msg.id, pin: msg.pin, peers: [] })
+        setRoom({ code: msg.code, myId: msg.id, hostId: msg.id, pin: msg.pin, peers: [], myMuted: false })
         setBusy(false)
         break
       case 'joined':
         inRoom.current = true
         setScheme('dark')
-        setRoom({ code: msg.code, myId: msg.id, hostId: msg.hostId, pin: null, peers: msg.peers })
+        setRoom({
+          code: msg.code,
+          myId: msg.id,
+          hostId: msg.hostId,
+          pin: null,
+          peers: msg.peers,
+          myMuted: false,
+        })
         setBusy(false)
         break
       case 'error':
@@ -83,6 +90,11 @@ export default function App() {
         room={room}
         myName={myName}
         scheme={scheme}
+        onToggleMute={() => {
+          const muted = !room.myMuted
+          conn.current?.send({ type: 'mute', muted }) // the server tells everyone else
+          setRoom({ ...room, myMuted: muted })
+        }}
         onLeave={() => {
           conn.current?.send({ type: 'leave' })
           goHome()
