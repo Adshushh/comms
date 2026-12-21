@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import BackButton from '../components/BackButton'
+import type { Invite } from '../lib/invite'
 import CreateForm from './CreateForm'
 import JoinForm from './JoinForm'
 import styles from './Home.module.css'
@@ -12,6 +13,8 @@ type Props = {
   onClearError: () => void
   onCreate: (name: string) => void
   onJoin: (code: string, pin: string, name: string) => void
+  /** Opened from an invite link: start with JOIN open and filled in. */
+  invite: Invite | null
 }
 
 type Section = 'create' | 'join'
@@ -20,8 +23,8 @@ type Section = 'create' | 'join'
  * The home page: two halves, CREATE and JOIN. Tapping one makes it fill the
  * screen in its own colour, with a ← in the corner to go back.
  */
-export default function Home({ busy, error, onClearError, onCreate, onJoin }: Props) {
-  const [open, setOpen] = useState<Section | null>(null)
+export default function Home({ busy, error, onClearError, onCreate, onJoin, invite }: Props) {
+  const [open, setOpen] = useState<Section | null>(invite ? 'join' : null)
 
   function close() {
     setOpen(null)
@@ -67,6 +70,7 @@ export default function Home({ busy, error, onClearError, onCreate, onJoin }: Pr
               onEdit={onClearError}
               onJoin={onJoin}
               onClose={close}
+              invite={invite}
             />
           </>
         ) : (

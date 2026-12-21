@@ -6,6 +6,7 @@ import { ERROR_TEXT, type ClientMsg, type IceServer, type PeerId, type ServerMsg
 import { updateRoom, type Room } from './lib/room'
 import { loadSettings, saveSettings, type Settings } from './lib/settings'
 import { SpeakingDetector } from './lib/speaking'
+import { INVITE } from './lib/invite'
 import { inRoomElsewhere, setTabRoom, takeSeat } from './lib/tabs'
 import { Voice, type SignalData } from './lib/voice'
 import Home from './pages/Home'
@@ -26,6 +27,9 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   // A join that's waiting on "already in this room in another tab?".
   const [clash, setClash] = useState<JoinMsg | null>(null)
+  // Opened from an invite link? Used once: after you've been in the room,
+  // going home shows the normal CREATE / JOIN page.
+  const [invite, setInvite] = useState(INVITE)
   // useRef holds a value that isn't drawn on screen, so changing it doesn't
   // re-render. Good for the connection object itself.
   const conn = useRef<Connection | null>(null)
@@ -182,6 +186,7 @@ export default function App() {
   /** Remember our seat, and tell the other tabs we're in this room. */
   function claimRoom(code: string, ticket: string) {
     seat.current = { code, ticket }
+    setInvite(null)
     setTabRoom(code, { ticket, name: myNameRef.current })
   }
 
@@ -403,6 +408,7 @@ export default function App() {
         onClearError={() => setError('')}
         onCreate={(name) => start({ type: 'create', name })}
         onJoin={(code, pin, name) => start({ type: 'join', code, pin, name })}
+        invite={invite}
       />
       {/* Shown over the join form, so CANCEL leaves the form as it was. */}
       {clash && (

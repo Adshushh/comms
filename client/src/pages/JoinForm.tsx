@@ -1,4 +1,5 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import type { Invite } from '../lib/invite'
 import { MAX_NAME_LENGTH, cleanName, loadName } from '../lib/name'
 import styles from './Form.module.css'
 
@@ -15,19 +16,31 @@ type Props = {
   onEdit: () => void
   onJoin: (code: string, pin: string, name: string) => void
   onClose: () => void
+  /** Opened from an invite link: code (and maybe PIN) already filled in. */
+  invite?: Invite | null
 }
 
 /** The open JOIN panel: room code, PIN, your username and a GO button. */
-export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }: Props) {
+export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose, invite }: Props) {
   // useState = a value React remembers between renders; changing it
   // (setCode) re-draws the component with the new value.
-  const [code, setCode] = useState('')
-  const [pin, setPin] = useState('')
+  const [code, setCode] = useState(invite?.code ?? '')
+  const [pin, setPin] = useState(invite?.pin ?? '')
   const [name, setName] = useState(loadName) // the name used last time
   const [error, setError] = useState('')
   // useRef = a handle to a real <input>, so we can move focus to it.
   const pinInput = useRef<HTMLInputElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
+  const goButton = useRef<HTMLButtonElement>(null)
+
+  // From an invite link: start at the first thing still missing. With
+  // everything filled in, that's GO: one tap (or Enter) and you're in.
+  useEffect(() => {
+    if (!invite) return
+    if (!invite.pin) pinInput.current?.focus()
+    else if (!loadName()) nameInput.current?.focus()
+    else goButton.current?.focus()
+  }, [invite])
 
   function changeCode(raw: string) {
     // Keep only letters a code can contain, uppercased, max 5.
@@ -67,7 +80,7 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }:
         onChange={(e) => changeCode(e.target.value)}
         placeholder="CODE"
         aria-label="Room code"
-        autoFocus
+        autoFocus={!invite}
         autoComplete="off"
         autoCapitalize="characters"
         spellCheck={false}
@@ -99,7 +112,7 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }:
         spellCheck={false}
       />
 
-      <button type="submit" className={styles.go}>
+      <button ref={goButton} type="submit" className={styles.go}>
         {busy ? '…' : 'GO'}
       </button>
       {/* role="alert" makes screen readers announce the error. */}
