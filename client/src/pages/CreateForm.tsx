@@ -28,7 +28,7 @@ export default function CreateForm({ busy, serverError, onEdit, onCreate, onClos
   return (
     <form className={styles.form} onSubmit={submit} onKeyDown={keyDown} noValidate>
       <input
-        className={`${styles.input} ${styles.text}`}
+        className={styles.input}
         value={name}
         onChange={(e) => {
           setName(cleanName(e.target.value)) // uppercase, A-Z and 0-9 only

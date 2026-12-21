@@ -83,7 +83,7 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }:
       />
       <input
         ref={nameInput}
-        className={`${styles.input} ${styles.text}`}
+        className={styles.input}
         value={name}
         onChange={(e) => {
           setName(cleanName(e.target.value)) // uppercase, A-Z and 0-9 only

@@ -1,6 +1,8 @@
 /* Colours come from --fg / --bg (see index.css), so the form looks right on
    either section. color-mix(... 30%, transparent) = the text colour, faded. */
 .form {
+  /* One text size for every box and the GO button, so they read as a set. */
+  --form-text: 1.15rem;
   width: min(320px, 100% - 3rem);
   display: flex;
   flex-direction: column;
@@ -28,20 +30,12 @@
   border-radius: 10px;
   background: transparent;
   color: var(--fg);
-  font-size: 1.5rem;
-  letter-spacing: 0.4em;
-  text-indent: 0.4em; /* balances the letter-spacing so text stays centred */
+  font-size: var(--form-text);
+  letter-spacing: 0.15em;
+  text-indent: 0.15em; /* balances the letter-spacing so text stays centred */
   text-align: center;
   outline: none;
   transition: border-color 150ms ease;
-}
-
-/* The username box: up to 24 characters, so smaller and less spaced out
-   than the 5-letter code and 4-digit PIN. */
-.input.text {
-  font-size: 1.15rem;
-  letter-spacing: 0.15em;
-  text-indent: 0.15em;
 }
 
 .input::placeholder {
@@ -58,7 +52,7 @@
   border-radius: 10px;
   background: var(--fg); /* the "swapped" colours: main action */
   color: var(--bg);
-  font-size: 1.25rem;
+  font-size: var(--form-text);
   letter-spacing: 0.15em;
   transition: transform 100ms ease;
 }
