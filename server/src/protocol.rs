@@ -54,7 +54,8 @@ pub enum ClientMsg {
 }
 
 /// Messages the server sends to the browser.
-#[derive(Debug, Serialize)]
+/// `Clone` so one message can be copied into several people's outboxes.
+#[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum ServerMsg {
     Created {

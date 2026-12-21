@@ -1,32 +1,65 @@
-//! Where rooms live: a dictionary in memory, `code -> Room`.
+//! Where rooms live: a dictionary in memory, `code -> Room`, plus the rules
+//! for joining and leaving.
 //!
 //! Every connected client runs as its own task, and they all share this one
 //! dictionary. A `Mutex` ("mutual exclusion") makes sure only one task touches
 //! it at a time. Like Python's `threading.Lock`: you `lock()` it, use the data,
-//! and it unlocks automatically at the end of the block.
+//! and it unlocks automatically at the end of the function.
 
-use crate::protocol::{PeerId, Pin};
+use crate::protocol::{ErrorCode, IceServer, PeerId, PeerInfo, Pin, ServerMsg};
 use rand::Rng;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use subtle::ConstantTimeEq;
+use tokio::sync::mpsc;
 
 /// 24 letters: A-Z without I and O (they look like 1 and 0).
 const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
 const CODE_LEN: usize = 5;
 const MAX_NAME_CHARS: usize = 24;
+/// Mesh limit: everyone connects to everyone, so keep rooms small.
+pub const MAX_MEMBERS: usize = 8;
+
+/// The sending end of a connection's "outbox": a queue of messages waiting to
+/// be written to that person's WebSocket. Anyone holding it can drop a message
+/// in; the connection's own task takes them out and sends them.
+pub type Outbox = mpsc::Sender<ServerMsg>;
 
 pub struct Member {
     pub id: PeerId,
     pub name: String,
     pub muted: bool,
+    outbox: Outbox,
+}
+
+impl Member {
+    fn info(&self) -> PeerInfo {
+        PeerInfo { id: self.id, name: self.name.clone(), muted: self.muted }
+    }
+
+    /// Queue a message for this member. `try_send` never waits: if their
+    /// outbox is full (a stuck client), the message is dropped. The heartbeat
+    /// will disconnect a truly dead client soon anyway.
+    fn send(&self, msg: ServerMsg) {
+        let _ = self.outbox.try_send(msg);
+    }
 }
 
 pub struct Room {
-    pub pin: Pin,
-    pub host: PeerId,
+    pin: Pin,
+    host: PeerId,
     /// Oldest first, so the next host is simply `members[0]`.
-    pub members: Vec<Member>,
+    members: Vec<Member>,
+}
+
+impl Room {
+    /// Send `msg` to everyone in the room except `except`.
+    fn broadcast(&self, except: PeerId, msg: &ServerMsg) {
+        for m in self.members.iter().filter(|m| m.id != except) {
+            m.send(msg.clone());
+        }
+    }
 }
 
 /// Everything the server remembers. One copy, shared by all connections.
@@ -46,7 +79,7 @@ impl AppState {
 
     /// Make a new room with `id` as its host and only member.
     /// Returns the room's code and PIN.
-    pub fn create_room(&self, id: PeerId, name: String) -> (String, Pin) {
+    pub fn create_room(&self, id: PeerId, name: String, outbox: Outbox) -> (String, Pin) {
         let mut rooms = self.rooms.lock().unwrap();
 
         // Pick random codes until we find one that isn't taken.
@@ -62,10 +95,47 @@ impl AppState {
         let room = Room {
             pin: pin.clone(),
             host: id,
-            members: vec![Member { id, name, muted: false }],
+            members: vec![Member { id, name, muted: false, outbox }],
         };
         rooms.insert(code.clone(), room);
         (code, pin)
+    }
+
+    /// Add `id` to room `code` if the PIN is right and there's space.
+    /// Tells everyone already inside, and returns the `joined` reply for the
+    /// newcomer (with the list of people already there).
+    ///
+    /// `Result<T, E>` is either `Ok(T)` (it worked) or `Err(E)` (why not).
+    pub fn join(
+        &self,
+        code: &str,
+        pin: &Pin,
+        id: PeerId,
+        name: String,
+        outbox: Outbox,
+    ) -> Result<ServerMsg, ErrorCode> {
+        let mut rooms = self.rooms.lock().unwrap();
+
+        // `?` means: if this is an error, return it right now.
+        let room = rooms.get_mut(code).ok_or(ErrorCode::NotFound)?;
+        if !pins_match(&room.pin, pin) {
+            return Err(ErrorCode::BadPin);
+        }
+        if room.members.len() >= MAX_MEMBERS {
+            return Err(ErrorCode::Full);
+        }
+
+        let peers = room.members.iter().map(Member::info).collect();
+        room.broadcast(id, &ServerMsg::PeerJoined { id, name: name.clone() });
+        room.members.push(Member { id, name, muted: false, outbox });
+
+        Ok(ServerMsg::Joined {
+            code: code.to_string(),
+            id,
+            host_id: room.host,
+            peers,
+            ice_servers: ice_servers(),
+        })
     }
 
     /// Remove `id` from room `code`. Deletes the room if it's now empty,
@@ -88,6 +158,24 @@ impl AppState {
     }
 }
 
+/// Compare PINs in constant time: the check takes the same time whether the
+/// first digit is wrong or the last one, so timing can't leak which digits
+/// are right.
+fn pins_match(a: &Pin, b: &Pin) -> bool {
+    a.0.as_bytes().ct_eq(b.0.as_bytes()).into()
+}
+
+/// Servers the browser uses to find a network path to other peers.
+/// For now a public STUN server; our own coturn (STUN + TURN, with
+/// short-lived credentials) replaces this when we deploy.
+fn ice_servers() -> Vec<IceServer> {
+    vec![IceServer {
+        urls: vec!["stun:stun.l.google.com:19302".into()],
+        username: None,
+        credential: None,
+    }]
+}
+
 /// e.g. "KXMRP"
 fn random_code() -> String {
     let mut rng = rand::rng();
@@ -100,6 +188,19 @@ fn random_code() -> String {
 fn random_pin() -> Pin {
     let n = rand::rng().random_range(0..10_000);
     Pin(format!("{n:04}"))
+}
+
+/// Check a room code typed by a user. Lowercase is accepted and uppercased.
+/// Returns `None` if it can't be a valid code.
+pub fn normalize_code(raw: &str) -> Option<String> {
+    let code = raw.trim().to_ascii_uppercase();
+    let ok = code.len() == CODE_LEN && code.bytes().all(|b| CODE_ALPHABET.contains(&b));
+    ok.then_some(code)
+}
+
+/// A PIN must be exactly 4 digits.
+pub fn valid_pin(pin: &Pin) -> bool {
+    pin.0.len() == 4 && pin.0.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Tidy a user-supplied name: drop invisible control characters, trim
@@ -122,6 +223,12 @@ pub fn clean_name(raw: &str) -> String {
 mod tests {
     use super::*;
 
+    /// A fake outbox for tests: returns the sender and the receiving end,
+    /// so a test can check what a member was sent.
+    fn outbox() -> (Outbox, mpsc::Receiver<ServerMsg>) {
+        mpsc::channel(16)
+    }
+
     #[test]
     fn code_is_five_allowed_letters() {
         for _ in 0..1000 {
@@ -134,10 +241,17 @@ mod tests {
     #[test]
     fn pin_is_four_digits() {
         for _ in 0..1000 {
-            let Pin(pin) = random_pin();
-            assert_eq!(pin.len(), 4);
-            assert!(pin.chars().all(|c| c.is_ascii_digit()), "{pin}");
+            assert!(valid_pin(&random_pin()));
         }
+    }
+
+    #[test]
+    fn codes_and_pins_are_validated() {
+        assert_eq!(normalize_code(" kxmrp "), Some("KXMRP".into()));
+        assert_eq!(normalize_code("KXMR"), None); // too short
+        assert_eq!(normalize_code("KXMRO"), None); // O isn't allowed
+        assert!(!valid_pin(&Pin("482".into())));
+        assert!(!valid_pin(&Pin("48a1".into())));
     }
 
     #[test]
@@ -150,13 +264,49 @@ mod tests {
     }
 
     #[test]
+    fn join_tells_existing_members() {
+        let state = AppState::default();
+        let (host_box, mut host_inbox) = outbox();
+        let (code, pin) = state.create_room(1, "Ana".into(), host_box);
+
+        let reply = state.join(&code, &pin, 2, "Ben".into(), outbox().0).unwrap();
+        match reply {
+            ServerMsg::Joined { id, host_id, peers, .. } => {
+                assert_eq!((id, host_id), (2, 1));
+                assert_eq!(peers.len(), 1);
+                assert_eq!(peers[0].name, "Ana");
+            }
+            other => panic!("wrong reply: {other:?}"),
+        }
+        assert!(matches!(
+            host_inbox.try_recv(),
+            Ok(ServerMsg::PeerJoined { id: 2, .. })
+        ));
+    }
+
+    #[test]
+    fn join_errors() {
+        let state = AppState::default();
+        let (code, pin) = state.create_room(1, "Ana".into(), outbox().0);
+
+        let wrong = Pin(if pin.0 == "0000" { "1111" } else { "0000" }.into());
+        let err = |r: Result<ServerMsg, ErrorCode>| r.unwrap_err();
+        assert_eq!(err(state.join("ZZZZZ", &pin, 2, "B".into(), outbox().0)), ErrorCode::NotFound);
+        assert_eq!(err(state.join(&code, &wrong, 2, "B".into(), outbox().0)), ErrorCode::BadPin);
+
+        for id in 2..=8 {
+            state.join(&code, &pin, id, "x".into(), outbox().0).unwrap();
+        }
+        assert_eq!(err(state.join(&code, &pin, 9, "B".into(), outbox().0)), ErrorCode::Full);
+    }
+
+    #[test]
     fn room_is_deleted_when_last_member_leaves() {
         let state = AppState::default();
-        let id = state.new_peer_id();
-        let (code, _pin) = state.create_room(id, "Ana".into());
+        let (code, _pin) = state.create_room(1, "Ana".into(), outbox().0);
         assert_eq!(state.room_count(), 1);
 
-        state.leave(&code, id);
+        state.leave(&code, 1);
         assert_eq!(state.room_count(), 0);
     }
 

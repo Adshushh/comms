@@ -1,7 +1,8 @@
 //! Comms signaling server.
 //!
 //! Accepts WebSocket connections on `/ws`, parses each message, and keeps
-//! rooms in memory. So far only `create` does anything; the rest are logged.
+//! rooms in memory. This file is the networking; the room rules live in
+//! `rooms.rs`.
 
 mod protocol;
 mod rooms;
@@ -13,10 +14,11 @@ use axum::{
     response::Response,
     routing::get,
 };
-use protocol::{ClientMsg, ErrorCode, ServerMsg};
-use rooms::{AppState, clean_name};
+use protocol::{ClientMsg, ErrorCode, PeerId, ServerMsg};
+use rooms::{AppState, Outbox, clean_name, normalize_code, valid_pin};
 use std::net::SocketAddr;
 use std::sync::Arc;
+use tokio::sync::mpsc;
 
 // `#[tokio::main]` turns `main` into an async function by starting the tokio
 // runtime (an event loop + thread pool), similar to `asyncio.run(main())`.
@@ -59,69 +61,118 @@ async fn ws_handler(State(state): State<Arc<AppState>>, ws: WebSocketUpgrade) ->
     ws.on_upgrade(move |socket| handle_socket(socket, state))
 }
 
+/// How many messages can wait in one connection's outbox.
+const OUTBOX_SIZE: usize = 64;
+
+/// What we know about one connection.
+struct Conn {
+    id: PeerId,
+    /// The room this connection is in, if any.
+    /// `Option` is Rust's version of "a value or None".
+    room: Option<String>,
+    /// A copy of our own outbox sender, handed to the room on create/join so
+    /// other connections can message us.
+    outbox: Outbox,
+}
+
 /// One of these runs per connected client, as its own lightweight tokio
 /// "task" (a green thread). Thousands can run on a handful of OS threads,
 /// because each one yields at every `.await` while it waits for the network.
 async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
-    // Who this connection is, and which room it's in (none yet).
-    // `Option` is Rust's version of "a value or None".
-    let my_id = state.new_peer_id();
-    let mut my_room: Option<String> = None;
-    tracing::info!(id = my_id, "client connected");
+    // `outbox` is the sending end (given to rooms), `inbox` the receiving end
+    // (only this task reads it).
+    let (outbox, mut inbox) = mpsc::channel::<ServerMsg>(OUTBOX_SIZE);
+    let mut conn = Conn { id: state.new_peer_id(), room: None, outbox };
+    tracing::info!(id = conn.id, "client connected");
 
-    // `recv()` returns `None` when the client disconnects, which ends the loop.
-    while let Some(msg) = socket.recv().await {
-        let msg = match msg {
-            Ok(m) => m,
-            Err(e) => {
-                tracing::warn!("websocket error: {e}");
-                break;
-            }
-        };
-
-        match msg {
-            Message::Text(text) => {
-                // `from_str` returns a `Result`: `Ok(value)` or `Err(error)`.
-                // Rust has no exceptions; errors are ordinary return values.
-                let reply = match serde_json::from_str::<ClientMsg>(&text) {
-                    // Create a room, unless this connection is already in one.
-                    Ok(ClientMsg::Create { name }) if my_room.is_none() => {
-                        let (code, pin) = state.create_room(my_id, clean_name(&name));
-                        tracing::info!(id = my_id, %code, "room created");
-                        my_room = Some(code.clone());
-                        Some(ServerMsg::Created { code, pin, id: my_id })
+    loop {
+        // Wait for whichever happens first: a message from the browser, or a
+        // message from another connection landing in our outbox.
+        tokio::select! {
+            incoming = socket.recv() => {
+                // `None` or an error means the client is gone.
+                let Some(Ok(msg)) = incoming else { break };
+                match msg {
+                    Message::Text(text) => {
+                        if let Some(reply) = handle_text(&state, &mut conn, &text)
+                            && send(&mut socket, &reply).await.is_err()
+                        {
+                            break; // client went away mid-send
+                        }
                     }
-                    Ok(ClientMsg::Create { .. }) => {
-                        Some(ServerMsg::Error { error: ErrorCode::BadRequest })
-                    }
-                    Ok(other) => {
-                        // Not implemented yet. Safe to log: PINs are redacted.
-                        tracing::info!(id = my_id, "got {other:?}");
-                        None
-                    }
-                    Err(e) => {
-                        tracing::debug!("bad message: {e}");
-                        Some(ServerMsg::Error { error: ErrorCode::BadRequest })
-                    }
-                };
-
-                if let Some(reply) = reply
-                    && send(&mut socket, &reply).await.is_err()
-                {
-                    break; // client went away mid-send
+                    Message::Close(_) => break,
+                    // Ping/Pong are answered automatically; binary is ignored.
+                    _ => {}
                 }
             }
-            Message::Close(_) => break,
-            // Ping/Pong are answered automatically; we ignore binary for now.
-            _ => {}
+            Some(msg) = inbox.recv() => {
+                if send(&mut socket, &msg).await.is_err() {
+                    break;
+                }
+            }
         }
     }
 
     // However the loop ended, take this person out of their room.
-    if let Some(code) = my_room {
-        state.leave(&code, my_id);
+    if let Some(code) = conn.room.take() {
+        state.leave(&code, conn.id);
     }
-    tracing::info!(id = my_id, "client disconnected");
+    tracing::info!(id = conn.id, "client disconnected");
+}
+
+/// Decide what to do with one text message. Returns the reply to send back
+/// to this client, if there is one. Plain (non-async) code: all the rules
+/// live here and in `rooms.rs`, away from the networking.
+fn handle_text(state: &AppState, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
+    let msg = match serde_json::from_str::<ClientMsg>(text) {
+        Ok(msg) => msg,
+        Err(e) => {
+            tracing::debug!(id = conn.id, "bad message: {e}");
+            return error(ErrorCode::BadRequest);
+        }
+    };
+
+    match msg {
+        ClientMsg::Create { name } => {
+            if conn.room.is_some() {
+                return error(ErrorCode::BadRequest); // already in a room
+            }
+            let (code, pin) = state.create_room(conn.id, clean_name(&name), conn.outbox.clone());
+            tracing::info!(id = conn.id, %code, "room created");
+            conn.room = Some(code.clone());
+            Some(ServerMsg::Created { code, pin, id: conn.id })
+        }
+
+        ClientMsg::Join { code, pin, name } => {
+            if conn.room.is_some() {
+                return error(ErrorCode::BadRequest);
+            }
+            let Some(code) = normalize_code(&code) else {
+                return error(ErrorCode::BadRequest);
+            };
+            if !valid_pin(&pin) {
+                return error(ErrorCode::BadRequest);
+            }
+            match state.join(&code, &pin, conn.id, clean_name(&name), conn.outbox.clone()) {
+                Ok(reply) => {
+                    tracing::info!(id = conn.id, %code, "joined room");
+                    conn.room = Some(code);
+                    Some(reply)
+                }
+                Err(e) => error(e),
+            }
+        }
+
+        other => {
+            // Not implemented yet. Safe to log: PINs are redacted.
+            tracing::info!(id = conn.id, "got {other:?}");
+            None
+        }
+    }
+}
+
+fn error(error: ErrorCode) -> Option<ServerMsg> {
+    Some(ServerMsg::Error { error })
 }
 
 /// Serialize a server message to JSON and send it as a text frame.
