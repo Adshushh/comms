@@ -62,6 +62,10 @@ pub enum ClientMsg {
         id: PeerId,
     },
     ResetPin,
+    /// Host only: stop (or allow) new people joining, even with the PIN.
+    Lock {
+        locked: bool,
+    },
     Leave,
 }
 
@@ -113,6 +117,10 @@ pub enum ServerMsg {
     Kicked,
     /// Sent to someone the host muted, so their browser turns the mic off.
     ForceMuted,
+    /// The host locked or unlocked the room. Sent to everyone in it.
+    RoomLocked {
+        locked: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -138,7 +146,10 @@ pub struct IceServer {
 pub enum ErrorCode {
     NotFound,
     BadPin,
+    /// Too many wrong PINs from this address: wait a few minutes.
     Locked,
+    /// The host locked the room: nobody new can join.
+    LockedRoom,
     Full,
     RateLimited,
     BadRequest,
@@ -220,6 +231,24 @@ mod tests {
             serde_json::to_string(&msg).unwrap(),
             r#"{"type":"error","error":"BAD_PIN"}"#
         );
+    }
+
+    #[test]
+    fn serializes_new_host_messages() {
+        let msg = ServerMsg::RoomLocked { locked: true };
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"type":"room-locked","locked":true}"#
+        );
+        let msg = ServerMsg::Error {
+            error: ErrorCode::LockedRoom,
+        };
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"type":"error","error":"LOCKED_ROOM"}"#
+        );
+        let msg: ClientMsg = serde_json::from_str(r#"{"type":"force-mute","id":3}"#).unwrap();
+        assert!(matches!(msg, ClientMsg::ForceMute { id: 3 }));
     }
 
     #[test]

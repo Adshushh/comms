@@ -56,6 +56,8 @@ pub struct Room {
     host: PeerId,
     /// Oldest first, so the next host is simply `members[0]`.
     members: Vec<Member>,
+    /// Set by the host: while true, nobody new can join.
+    locked: bool,
 }
 
 impl Room {
@@ -142,6 +144,7 @@ impl Rooms {
                 muted: false,
                 outbox,
             }],
+            locked: false,
         };
         rooms.insert(code.clone(), room);
         (code, pin)
@@ -166,6 +169,10 @@ impl Rooms {
         let room = rooms.get_mut(code).ok_or(ErrorCode::NotFound)?;
         if !pins_match(&room.pin, pin) {
             return Err(ErrorCode::BadPin);
+        }
+        // Checked after the PIN, so only people who know it learn it's locked.
+        if room.locked {
+            return Err(ErrorCode::LockedRoom);
         }
         if room.members.len() >= MAX_MEMBERS {
             return Err(ErrorCode::Full);
@@ -271,6 +278,20 @@ impl Rooms {
                 muted: true,
             },
         );
+        Ok(())
+    }
+
+    /// Host only: lock or unlock the room, and tell everyone in it.
+    pub fn set_locked(&self, code: &str, by: PeerId, locked: bool) -> Result<(), ErrorCode> {
+        let mut rooms = self.rooms.lock().unwrap();
+        let room = rooms.get_mut(code).ok_or(ErrorCode::NotFound)?;
+        if room.host != by {
+            return Err(ErrorCode::BadRequest);
+        }
+        room.locked = locked;
+        for m in &room.members {
+            m.send(ServerMsg::RoomLocked { locked });
+        }
         Ok(())
     }
 
@@ -577,6 +598,33 @@ mod tests {
                 muted: false
             })
         ));
+    }
+
+    #[test]
+    fn locked_room_turns_away_newcomers() {
+        let state = Rooms::default();
+        let (ana_box, mut ana_inbox) = outbox();
+        let (code, pin) = state.create_room(1, "Ana".into(), ana_box);
+        let (ben_box, mut ben_inbox) = outbox();
+        state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
+        ana_inbox.try_recv().unwrap(); // skip "Ben joined"
+
+        assert_eq!(state.set_locked(&code, 2, true), Err(ErrorCode::BadRequest)); // not host
+        assert_eq!(state.set_locked(&code, 1, true), Ok(()));
+        for inbox in [&mut ana_inbox, &mut ben_inbox] {
+            assert!(matches!(
+                inbox.try_recv(),
+                Ok(ServerMsg::RoomLocked { locked: true })
+            ));
+        }
+
+        let join = |p| state.join(&code, p, 3, "Cat".into(), outbox().0);
+        let wrong = Pin(if pin.0 == "0000" { "1111" } else { "0000" }.into());
+        assert_eq!(join(&pin).unwrap_err(), ErrorCode::LockedRoom);
+        assert_eq!(join(&wrong).unwrap_err(), ErrorCode::BadPin); // PIN still checked first
+
+        state.set_locked(&code, 1, false).unwrap();
+        assert!(join(&pin).is_ok());
     }
 
     #[test]

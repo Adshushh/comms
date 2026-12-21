@@ -229,6 +229,28 @@ test("host can mute someone for everyone; only they can unmute", async (t) => {
   assert.deepEqual(await host.client.next(), unmuted);
 });
 
+test("host can lock the room so nobody new joins", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  const ben = await joinRoom(t, url, host.code, host.pin, "Ben");
+  await host.client.next();
+
+  ben.client.send({ type: "lock", locked: true });
+  assert.deepEqual(await ben.client.next(), { type: "error", error: "BAD_REQUEST" });
+
+  host.client.send({ type: "lock", locked: true });
+  assert.deepEqual(await host.client.next(), { type: "room-locked", locked: true });
+  assert.deepEqual(await ben.client.next(), { type: "room-locked", locked: true });
+
+  const cat = await joinRoom(t, url, host.code, host.pin, "Cat");
+  assert.deepEqual(cat.reply, { type: "error", error: "LOCKED_ROOM" });
+
+  host.client.send({ type: "lock", locked: false });
+  assert.deepEqual(await host.client.next(), { type: "room-locked", locked: false });
+  const dan = await joinRoom(t, url, host.code, host.pin, "Dan");
+  assert.equal(dan.reply.type, "joined");
+});
+
 test("rooms hold at most 8 people", async (t) => {
   const url = await startServer(t);
   const host = await createRoom(t, url);

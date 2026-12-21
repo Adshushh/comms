@@ -299,6 +299,16 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             }
         }
 
+        ClientMsg::Lock { locked } => {
+            let Some(code) = &conn.room else {
+                return error(ErrorCode::BadRequest);
+            };
+            match app.rooms.set_locked(code, conn.id, locked) {
+                Ok(()) => None,
+                Err(e) => error(e),
+            }
+        }
+
         ClientMsg::ResetPin => {
             let Some(code) = &conn.room else {
                 return error(ErrorCode::BadRequest);
