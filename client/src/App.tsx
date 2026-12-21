@@ -1,8 +1,11 @@
 import { useRef, useState } from 'react'
 import { openConnection, type Connection } from './lib/connection'
+import { getMic } from './lib/mic'
 import { displayName, saveName } from './lib/name'
-import { ERROR_TEXT, type ClientMsg, type ServerMsg } from './lib/protocol'
+import { ERROR_TEXT, type ClientMsg, type IceServer, type PeerId, type ServerMsg } from './lib/protocol'
 import { updateRoom, type Room } from './lib/room'
+import { SpeakingDetector } from './lib/speaking'
+import { Voice, type SignalData } from './lib/voice'
 import Home from './pages/Home'
 import RoomPage from './pages/RoomPage'
 
@@ -21,9 +24,21 @@ export default function App() {
   // Whether we've made it into a room on this connection. A ref, not state,
   // because the message handler needs the current value right away.
   const inRoom = useRef(false)
+  // Voice: the audio lines to everyone, and who's talking.
+  const voice = useRef<Voice | null>(null)
+  const detector = useRef<SpeakingDetector | null>(null)
+  // Setup messages that arrive while we're still waiting for the mic.
+  const early = useRef<{ from: PeerId; data: SignalData }[]>([])
+  const [speaking, setSpeaking] = useState<ReadonlySet<PeerId>>(new Set())
 
   /** Back to the home page, closing the connection, with an optional message. */
   function goHome(message = '') {
+    voice.current?.close() // hangs up and turns the mic off
+    voice.current = null
+    detector.current?.close()
+    detector.current = null
+    early.current = []
+    setSpeaking(new Set())
     conn.current?.close()
     conn.current = null
     inRoom.current = false
@@ -32,13 +47,62 @@ export default function App() {
     setError(message)
   }
 
+  /**
+   * Once the server has let us in: ask for the mic (only now, so a wrong PIN
+   * never shows the popup), then call everyone already in the room.
+   */
+  async function startVoice(myId: PeerId, iceServers: IceServer[], callIds: PeerId[]) {
+    const mic = await getMic()
+    if (!inRoom.current) {
+      // Left while the mic popup was open.
+      for (const t of mic?.getTracks() ?? []) t.stop()
+      return
+    }
+    if (!mic) {
+      // No mic, or permission refused: stay in and listen, shown as muted.
+      conn.current?.send({ type: 'mute', muted: true })
+      setRoom((r) => r && { ...r, myMuted: true })
+    }
+
+    const speakingNow = new SpeakingDetector(setSpeaking)
+    if (mic) speakingNow.add(myId, mic)
+    detector.current = speakingNow
+    voice.current = new Voice(
+      mic,
+      iceServers,
+      (to, data) => conn.current?.send({ type: 'signal', to, data }),
+      (id, stream) => speakingNow.add(id, stream),
+    )
+    if (import.meta.env.DEV) Object.assign(window, { commsVoice: voice.current }) // for testing
+
+    for (const { from, data } of early.current.splice(0)) handleSignal(from, data)
+    for (const id of callIds) voice.current.call(id).catch((e) => console.warn('call failed', e))
+  }
+
+  function handleSignal(from: PeerId, data: SignalData) {
+    if (!voice.current) {
+      early.current.push({ from, data }) // still waiting for the mic
+      return
+    }
+    voice.current.handleSignal(from, data).catch((e) => console.warn('signal failed', e))
+  }
+
   function handleMessage(msg: ServerMsg) {
     switch (msg.type) {
       case 'created':
         inRoom.current = true
         setScheme('light')
-        setRoom({ code: msg.code, myId: msg.id, hostId: msg.id, pin: msg.pin, peers: [], myMuted: false, locked: false })
+        setRoom({
+          code: msg.code,
+          myId: msg.id,
+          hostId: msg.id,
+          pin: msg.pin,
+          peers: [],
+          myMuted: false,
+          locked: false,
+        })
         setBusy(false)
+        void startVoice(msg.id, msg.iceServers, []) // nobody to call yet
         break
       case 'joined':
         inRoom.current = true
@@ -53,6 +117,15 @@ export default function App() {
           locked: false, // you can only join an unlocked room
         })
         setBusy(false)
+        // We're the newcomer, so we call everyone already here.
+        void startVoice(
+          msg.id,
+          msg.iceServers,
+          msg.peers.map((p) => p.id),
+        )
+        break
+      case 'signal':
+        handleSignal(msg.from, msg.data as SignalData)
         break
       case 'error':
         // Errors during create/join send you back to try again. (Once in a
@@ -63,6 +136,11 @@ export default function App() {
         goHome('You were removed from the room')
         break
       default:
+        if (msg.type === 'peer-left') {
+          voice.current?.hangUp(msg.id)
+          detector.current?.remove(msg.id)
+        }
+        if (msg.type === 'force-muted') voice.current?.setMuted(true)
         // Everything else updates the room. `setRoom(fn)` gives us the latest
         // room even if several messages arrive back to back.
         setRoom((current) => current && updateRoom(current, msg))
@@ -91,8 +169,10 @@ export default function App() {
         room={room}
         myName={myName}
         scheme={scheme}
+        speaking={speaking}
         onToggleMute={() => {
           const muted = !room.myMuted
+          voice.current?.setMuted(muted)
           conn.current?.send({ type: 'mute', muted }) // the server tells everyone else
           setRoom({ ...room, myMuted: muted })
         }}

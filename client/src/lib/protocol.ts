@@ -30,7 +30,7 @@ export type ClientMsg =
 
 /** Server → browser. The `type` field tells TypeScript which shape it is. */
 export type ServerMsg =
-  | { type: 'created'; code: string; pin: string; id: PeerId }
+  | { type: 'created'; code: string; pin: string; id: PeerId; iceServers: IceServer[] }
   | {
       type: 'joined'
       code: string
