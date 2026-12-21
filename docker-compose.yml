@@ -1,0 +1,16 @@
+# The whole app: two boxes on one private network.
+services:
+  # The Rust signaling server. No "ports:", so it's only reachable
+  # from inside this network (through Caddy), not from the internet.
+  server:
+    build: ./server
+    restart: unless-stopped
+
+  # Caddy: serves the website and passes /ws on to "server".
+  web:
+    build: ./client
+    ports:
+      - "8000:80"
+    depends_on:
+      - server
+    restart: unless-stopped
