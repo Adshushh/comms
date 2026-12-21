@@ -2,6 +2,7 @@
    any other file's classes. In the component you use them as styles.half. */
 
 .home {
+  position: relative; /* so .notice can sit at its bottom edge */
   display: flex;
   /* dvh = "dynamic viewport height": on phones it accounts for the browser's
      address bar sliding in and out, unlike plain vh. */
@@ -63,6 +64,23 @@
    between the halves and press Space or Enter. */
 .half:focus-visible {
   outline: none;
+}
+
+/* A message across the bottom of the page. It spans both halves, so it uses
+   mix-blend-mode: difference, which shows it black over the white half and
+   white over the black half. Still only two colours. */
+.notice {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2rem;
+  margin: 0;
+  text-align: center;
+  font-size: 1rem;
+  font-family: var(--font-body);
+  color: var(--white);
+  mix-blend-mode: difference;
+  pointer-events: none; /* taps go through to the halves */
 }
 
 /* JOIN is open: CREATE shrinks to a narrow strip, JOIN takes the rest. */

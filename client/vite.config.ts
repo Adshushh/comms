@@ -9,5 +9,10 @@ export default defineConfig({
     // strictPort: fail loudly instead of silently picking another port.
     port: 5180,
     strictPort: true,
+    // The page connects to its own address at /ws. In development Vite passes
+    // that on to the Rust signaling server; in production Caddy will do the same.
+    proxy: {
+      '/ws': { target: 'ws://127.0.0.1:8080', ws: true },
+    },
   },
 })

@@ -1,0 +1,50 @@
+// The JSON messages exchanged with the signaling server.
+// Mirrors server/src/protocol.rs: if you change one, change the other.
+
+export type PeerId = number
+
+export type PeerInfo = { id: PeerId; name: string; muted: boolean }
+
+export type IceServer = { urls: string[]; username?: string; credential?: string }
+
+export type ErrorCode = 'NOT_FOUND' | 'BAD_PIN' | 'LOCKED' | 'FULL' | 'RATE_LIMITED' | 'BAD_REQUEST'
+
+/** Browser → server. */
+export type ClientMsg =
+  | { type: 'create'; name: string }
+  | { type: 'join'; code: string; pin: string; name: string }
+  | { type: 'signal'; to: PeerId; data: unknown }
+  | { type: 'mute'; muted: boolean }
+  | { type: 'kick'; id: PeerId }
+  | { type: 'reset-pin' }
+  | { type: 'leave' }
+
+/** Server → browser. The `type` field tells TypeScript which shape it is. */
+export type ServerMsg =
+  | { type: 'created'; code: string; pin: string; id: PeerId }
+  | {
+      type: 'joined'
+      code: string
+      id: PeerId
+      hostId: PeerId
+      peers: PeerInfo[]
+      iceServers: IceServer[]
+    }
+  | { type: 'error'; error: ErrorCode }
+  | { type: 'peer-joined'; id: PeerId; name: string }
+  | { type: 'peer-left'; id: PeerId }
+  | { type: 'peer-muted'; id: PeerId; muted: boolean }
+  | { type: 'signal'; from: PeerId; data: unknown }
+  | { type: 'host-changed'; id: PeerId }
+  | { type: 'pin-reset'; pin: string }
+  | { type: 'kicked' }
+
+/** What to show the user for each error code. */
+export const ERROR_TEXT: Record<ErrorCode, string> = {
+  NOT_FOUND: 'Room not found',
+  BAD_PIN: 'Wrong PIN',
+  LOCKED: 'Too many wrong PINs. Try again in 5 minutes',
+  FULL: 'Room is full (8 max)',
+  RATE_LIMITED: 'Too many tries. Wait a minute',
+  BAD_REQUEST: 'Something went wrong. Try again',
+}

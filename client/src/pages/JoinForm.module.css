@@ -77,6 +77,8 @@
 .error {
   min-height: 1.4em; /* reserve the space so the layout doesn't jump */
   margin: 0;
+  font-family: var(--font-body); /* not the display font inherited from the half */
+  letter-spacing: normal;
   font-size: 0.9rem;
   text-align: center;
   color: rgb(236 235 230 / 65%);

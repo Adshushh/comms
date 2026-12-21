@@ -1,13 +1,96 @@
+import { useRef, useState } from 'react'
+import { openConnection, type Connection } from './lib/connection'
+import { ERROR_TEXT, type ClientMsg, type ServerMsg } from './lib/protocol'
+import { updateRoom, type Room } from './lib/room'
 import Home from './pages/Home'
+import RoomPage from './pages/RoomPage'
 
-/** Top-level component. Later it will switch between the home page and a room. */
+const NAME_KEY = 'comms:name'
+
+/** Top-level component: owns the server connection and shows home or room. */
 export default function App() {
-  // Not connected to the server yet; the next step wires these up.
-  // (The PIN is deliberately never logged.)
+  const [room, setRoom] = useState<Room | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  // useRef holds a value that isn't drawn on screen, so changing it doesn't
+  // re-render. Good for the connection object itself.
+  const conn = useRef<Connection | null>(null)
+  // Whether we've made it into a room on this connection. A ref, not state,
+  // because the message handler needs the current value right away.
+  const inRoom = useRef(false)
+
+  /** Back to the home page, closing the connection, with an optional message. */
+  function goHome(message = '') {
+    conn.current?.close()
+    conn.current = null
+    inRoom.current = false
+    setRoom(null)
+    setBusy(false)
+    setError(message)
+  }
+
+  function handleMessage(msg: ServerMsg) {
+    switch (msg.type) {
+      case 'created':
+        inRoom.current = true
+        setRoom({ code: msg.code, myId: msg.id, hostId: msg.id, pin: msg.pin, peers: [] })
+        setBusy(false)
+        break
+      case 'joined':
+        inRoom.current = true
+        setRoom({ code: msg.code, myId: msg.id, hostId: msg.hostId, pin: null, peers: msg.peers })
+        setBusy(false)
+        break
+      case 'error':
+        // Errors during create/join send you back to try again. (Once in a
+        // room, errors only come from host actions; those come later.)
+        if (!inRoom.current) goHome(ERROR_TEXT[msg.error])
+        break
+      case 'kicked':
+        goHome('You were removed from the room')
+        break
+      default:
+        // Everything else updates the room. `setRoom(fn)` gives us the latest
+        // room even if several messages arrive back to back.
+        setRoom((current) => current && updateRoom(current, msg))
+    }
+  }
+
+  /** Connect to the server and send the first message (create or join). */
+  async function start(first: ClientMsg) {
+    setBusy(true)
+    setError('')
+    try {
+      conn.current = await openConnection(handleMessage, () =>
+        goHome('Connection lost'),
+      )
+      conn.current.send(first)
+    } catch {
+      goHome("Can't reach the server")
+    }
+  }
+
+  const name = localStorage.getItem(NAME_KEY) ?? ''
+
+  if (room) {
+    return (
+      <RoomPage
+        room={room}
+        onLeave={() => {
+          conn.current?.send({ type: 'leave' })
+          goHome()
+        }}
+      />
+    )
+  }
+
   return (
     <Home
-      onCreate={() => console.log('create room')}
-      onJoin={(code) => console.log('join room', code)}
+      busy={busy}
+      error={error}
+      onClearError={() => setError('')}
+      onCreate={() => start({ type: 'create', name })}
+      onJoin={(code, pin) => start({ type: 'join', code, pin, name })}
     />
   )
 }

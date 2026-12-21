@@ -7,12 +7,17 @@ const CODE_LENGTH = 5
 const PIN_LENGTH = 4
 
 type Props = {
+  busy: boolean
+  /** Error from the server, e.g. "Wrong PIN". */
+  serverError: string
+  /** Called when the user edits a field, to clear the server error. */
+  onEdit: () => void
   onJoin: (code: string, pin: string) => void
   onClose: () => void
 }
 
 /** The open JOIN panel: room code, PIN and a GO button. */
-export default function JoinForm({ onJoin, onClose }: Props) {
+export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }: Props) {
   // useState = a value React remembers between renders; changing it
   // (setCode) re-draws the component with the new value.
   const [code, setCode] = useState('')
@@ -26,16 +31,19 @@ export default function JoinForm({ onJoin, onClose }: Props) {
     const clean = raw.toUpperCase().replace(NOT_CODE_LETTER, '').slice(0, CODE_LENGTH)
     setCode(clean)
     setError('')
+    onEdit()
     if (clean.length === CODE_LENGTH) pinInput.current?.focus()
   }
 
   function changePin(raw: string) {
     setPin(raw.replace(/\D/g, '').slice(0, PIN_LENGTH)) // \D = "not a digit"
     setError('')
+    onEdit()
   }
 
   function submit(e: FormEvent) {
     e.preventDefault() // stop the browser's default "reload the page" on submit
+    if (busy) return
     if (code.length !== CODE_LENGTH) return setError('Enter the 5-letter room code')
     if (pin.length !== PIN_LENGTH) return setError('Enter the 4-digit PIN')
     onJoin(code, pin)
@@ -74,11 +82,11 @@ export default function JoinForm({ onJoin, onClose }: Props) {
       />
 
       <button type="submit" className={styles.go}>
-        GO
+        {busy ? '…' : 'GO'}
       </button>
       {/* role="alert" makes screen readers announce the error. */}
       <p className={styles.error} role="alert">
-        {error}
+        {error || serverError}
       </p>
     </form>
   )
