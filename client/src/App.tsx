@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react'
 import { openConnection, type Connection } from './lib/connection'
+import { displayName, saveName } from './lib/name'
 import { ERROR_TEXT, type ClientMsg, type ServerMsg } from './lib/protocol'
 import { updateRoom, type Room } from './lib/room'
 import Home from './pages/Home'
 import RoomPage from './pages/RoomPage'
-
-const NAME_KEY = 'comms:name'
 
 /** Top-level component: owns the server connection and shows home or room. */
 export default function App() {
@@ -13,6 +12,7 @@ export default function App() {
   // The room keeps the colours of the half you came from:
   // CREATE (off-white) → "light", JOIN (black) → "dark".
   const [scheme, setScheme] = useState<'light' | 'dark'>('dark')
+  const [myName, setMyName] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // useRef holds a value that isn't drawn on screen, so changing it doesn't
@@ -62,7 +62,9 @@ export default function App() {
   }
 
   /** Connect to the server and send the first message (create or join). */
-  async function start(first: ClientMsg) {
+  async function start(first: ClientMsg & { name: string }) {
+    saveName(first.name) // remembered for next time
+    setMyName(displayName(first.name))
     setBusy(true)
     setError('')
     try {
@@ -75,12 +77,11 @@ export default function App() {
     }
   }
 
-  const name = localStorage.getItem(NAME_KEY) ?? ''
-
   if (room) {
     return (
       <RoomPage
         room={room}
+        myName={myName}
         scheme={scheme}
         onLeave={() => {
           conn.current?.send({ type: 'leave' })
@@ -95,8 +96,8 @@ export default function App() {
       busy={busy}
       error={error}
       onClearError={() => setError('')}
-      onCreate={() => start({ type: 'create', name })}
-      onJoin={(code, pin) => start({ type: 'join', code, pin, name })}
+      onCreate={(name) => start({ type: 'create', name })}
+      onJoin={(code, pin, name) => start({ type: 'join', code, pin, name })}
     />
   )
 }

@@ -4,6 +4,7 @@ import styles from './RoomPage.module.css'
 
 type Props = {
   room: Room
+  myName: string
   /** Colours of the half you came from (see index.css). */
   scheme: 'light' | 'dark'
   onLeave: () => void
@@ -13,10 +14,10 @@ type Props = {
  * Temporary room screen: code, PIN (host only) and who's here.
  * The real design (avatars, speaking ring, controls) replaces this later.
  */
-export default function RoomPage({ room, scheme, onLeave }: Props) {
+export default function RoomPage({ room, myName, scheme, onLeave }: Props) {
   const iAmHost = room.myId === room.hostId
   const people = [
-    { id: room.myId, name: 'You' },
+    { id: room.myId, name: `${myName} (you)` },
     ...room.peers.map((p) => ({ id: p.id, name: p.name })),
   ]
 

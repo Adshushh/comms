@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import styles from './JoinForm.module.css'
+import { MAX_NAME_LENGTH, loadName } from '../lib/name'
+import styles from './Form.module.css'
 
 /** Room codes use A-Z without I and O (they look like 1 and 0). */
 const NOT_CODE_LETTER = /[^A-HJ-NP-Z]/g
@@ -12,19 +13,21 @@ type Props = {
   serverError: string
   /** Called when the user edits a field, to clear the server error. */
   onEdit: () => void
-  onJoin: (code: string, pin: string) => void
+  onJoin: (code: string, pin: string, name: string) => void
   onClose: () => void
 }
 
-/** The open JOIN panel: room code, PIN and a GO button. */
+/** The open JOIN panel: room code, PIN, your name and a GO button. */
 export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }: Props) {
   // useState = a value React remembers between renders; changing it
   // (setCode) re-draws the component with the new value.
   const [code, setCode] = useState('')
   const [pin, setPin] = useState('')
+  const [name, setName] = useState(loadName) // the name used last time
   const [error, setError] = useState('')
-  // useRef = a handle to the real PIN <input>, so we can move focus to it.
+  // useRef = a handle to a real <input>, so we can move focus to it.
   const pinInput = useRef<HTMLInputElement>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
 
   function changeCode(raw: string) {
     // Keep only letters a code can contain, uppercased, max 5.
@@ -36,9 +39,11 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }:
   }
 
   function changePin(raw: string) {
-    setPin(raw.replace(/\D/g, '').slice(0, PIN_LENGTH)) // \D = "not a digit"
+    const clean = raw.replace(/\D/g, '').slice(0, PIN_LENGTH) // \D = "not a digit"
+    setPin(clean)
     setError('')
     onEdit()
+    if (clean.length === PIN_LENGTH) nameInput.current?.focus()
   }
 
   function submit(e: FormEvent) {
@@ -46,7 +51,7 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }:
     if (busy) return
     if (code.length !== CODE_LENGTH) return setError('Enter the 5-letter room code')
     if (pin.length !== PIN_LENGTH) return setError('Enter the 4-digit PIN')
-    onJoin(code, pin)
+    onJoin(code, pin, name)
   }
 
   function keyDown(e: KeyboardEvent) {
@@ -75,6 +80,20 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }:
         aria-label="PIN"
         inputMode="numeric" // phones show the number pad
         autoComplete="off"
+      />
+      <input
+        ref={nameInput}
+        className={`${styles.input} ${styles.text}`}
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value)
+          onEdit()
+        }}
+        placeholder="NAME"
+        aria-label="Your name (optional)"
+        maxLength={MAX_NAME_LENGTH}
+        autoComplete="nickname"
+        spellCheck={false}
       />
 
       <button type="submit" className={styles.go}>

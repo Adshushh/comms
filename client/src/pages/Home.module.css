@@ -62,23 +62,6 @@
   white-space: nowrap;
 }
 
-/* "…" while a room is being created, or why it failed. */
-.status {
-  margin: 0;
-  padding: 0 1.5rem;
-  text-align: center;
-  font-family: var(--font-body);
-  font-size: 1rem;
-  letter-spacing: normal;
-  animation: appear 250ms ease both;
-}
-
-@keyframes appear {
-  from {
-    opacity: 0;
-  }
-}
-
 /* A message across the bottom of the page. It spans both halves, so it uses
    mix-blend-mode: difference, which shows it black over the white half and
    white over the black half. Still only two colours. */
@@ -105,9 +88,7 @@
 
 /* People who've asked their OS for less motion get no animations. */
 @media (prefers-reduced-motion: reduce) {
-  .half,
-  .status {
+  .half {
     transition: none;
-    animation: none;
   }
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import BackButton from '../components/BackButton'
+import CreateForm from './CreateForm'
 import JoinForm from './JoinForm'
 import styles from './Home.module.css'
 
@@ -9,14 +10,11 @@ type Props = {
   /** A message from the last attempt, e.g. "Wrong PIN". Empty if none. */
   error: string
   onClearError: () => void
-  onCreate: () => void
-  onJoin: (code: string, pin: string) => void
+  onCreate: (name: string) => void
+  onJoin: (code: string, pin: string, name: string) => void
 }
 
 type Section = 'create' | 'join'
-
-/** Matches the CSS transition, so the room appears once the half has grown. */
-const EXPAND_MS = 300
 
 /**
  * The home page: two halves, CREATE and JOIN. Tapping one makes it fill the
@@ -30,14 +28,6 @@ export default function Home({ busy, error, onClearError, onCreate, onJoin }: Pr
     onClearError()
   }
 
-  function openCreate() {
-    if (busy) return
-    setOpen('create')
-    // Let the white half finish growing before the room replaces it.
-    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
-    setTimeout(onCreate, reduceMotion ? 0 : EXPAND_MS)
-  }
-
   /** Class names for one half: its colour scheme, plus "active" if open. */
   const halfClass = (section: Section, scheme: string) =>
     `${styles.half} ${scheme} ${open === section ? styles.active : ''}`
@@ -48,13 +38,20 @@ export default function Home({ busy, error, onClearError, onCreate, onJoin }: Pr
         {open === 'create' ? (
           <>
             <BackButton onClick={close} />
-            {/* While creating: "…". If it failed: the reason. */}
-            <p className={styles.status} role="alert">
-              {error || '…'}
-            </p>
+            <CreateForm
+              busy={busy}
+              serverError={error}
+              onEdit={onClearError}
+              onCreate={onCreate}
+              onClose={close}
+            />
           </>
         ) : (
-          <button className={styles.fill} onClick={openCreate} tabIndex={open ? -1 : 0}>
+          <button
+            className={styles.fill}
+            onClick={() => setOpen('create')}
+            tabIndex={open ? -1 : 0}
+          >
             <span className={styles.label}>CREATE</span>
           </button>
         )}

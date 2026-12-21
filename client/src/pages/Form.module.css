@@ -37,6 +37,18 @@
   transition: border-color 150ms ease;
 }
 
+/* The name box: normal text, not the spaced-out code style. */
+.input.text {
+  font-family: var(--font-body);
+  font-size: 1.25rem;
+  letter-spacing: normal;
+  text-indent: 0;
+}
+
+.input.text::placeholder {
+  letter-spacing: 0.3em;
+}
+
 .input::placeholder {
   color: color-mix(in srgb, var(--fg) 35%, transparent);
 }
