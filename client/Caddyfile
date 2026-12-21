@@ -1,0 +1,16 @@
+# Listen on port 80 (plain http for now; HTTPS comes at deploy).
+:80 {
+	# The live connection (/ws) goes to the server box.
+	handle /ws {
+		reverse_proxy server:8080
+	}
+
+	# Everything else is the website's files.
+	handle {
+		root * /srv
+		# Invite links like /KXMRP aren't real files:
+		# send the app's page, and React reads the code from the address.
+		try_files {path} /index.html
+		file_server
+	}
+}
