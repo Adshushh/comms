@@ -1,3 +1,4 @@
+import { getMic } from './mic'
 import type { IceServer, PeerId } from './protocol'
 
 /**
@@ -36,6 +37,15 @@ export class Voice {
   private wake = () => void this.ctx.resume()
   /** Our mic, or null if we couldn't get one (listen-only). */
   private mic: MediaStream | null
+  /**
+   * The mic goes mic → knob (micGain) → `sending`, and `sending` is what
+   * everyone receives. Swapping mics only changes the start of that chain,
+   * so the lines to other people never need touching.
+   */
+  private micSource: MediaStreamAudioSourceNode | null = null
+  private micGain: GainNode
+  private sending: MediaStream | null = null
+  private muted = false
   private iceServers: IceServer[]
   /** Sends a `signal` to one person through the server. */
   private sendSignal: (to: PeerId, data: SignalData) => void
@@ -49,11 +59,45 @@ export class Voice {
     onAudio: (id: PeerId, stream: MediaStream) => void,
   ) {
     this.mic = mic
+    this.micGain = this.ctx.createGain()
+    if (mic) {
+      const out = this.ctx.createMediaStreamDestination()
+      this.micGain.connect(out)
+      this.sending = out.stream
+      this.plugIn(mic)
+    }
     this.iceServers = iceServers
     this.sendSignal = sendSignal
     this.onAudio = onAudio
     this.wake()
     document.addEventListener('pointerdown', this.wake)
+  }
+
+  /** What we send (the mic after its volume knob), or null with no mic. */
+  get outgoing(): MediaStream | null {
+    return this.sending
+  }
+
+  /** How loud your mic is sent: 0–200 (%). */
+  setMicVolume(percent: number) {
+    this.micGain.gain.value = Math.max(0, Math.min(200, percent)) / 100
+  }
+
+  /** Switch to another microphone. Returns false if it can't be opened. */
+  async setInput(deviceId: string): Promise<boolean> {
+    if (!this.mic) return false // never had mic permission: nothing to swap
+    const next = await getMic(deviceId)
+    if (!next) return false
+    for (const track of this.mic.getTracks()) track.stop()
+    this.mic = next
+    this.plugIn(next)
+    return true
+  }
+
+  /** Play everyone through another speaker or headset (where the browser allows it). */
+  async setOutput(deviceId: string) {
+    const ctx = this.ctx as AudioContext & { setSinkId?: (id: string) => Promise<void> }
+    await ctx.setSinkId?.(deviceId)
   }
 
   /** How loud someone is for you: 0–200 (%). Only changes what you hear. */
@@ -105,6 +149,7 @@ export class Voice {
 
   /** Muting just stops sending sound; the lines stay open. */
   setMuted(muted: boolean) {
+    this.muted = muted
     for (const track of this.mic?.getAudioTracks() ?? []) track.enabled = !muted
   }
 
@@ -121,6 +166,14 @@ export class Voice {
     return Object.fromEntries([...this.lines].map(([id, l]) => [id, l.pc.connectionState]))
   }
 
+  /** Connect a mic to the start of the sending chain (replacing any old one). */
+  private plugIn(mic: MediaStream) {
+    for (const track of mic.getAudioTracks()) track.enabled = !this.muted
+    this.micSource?.disconnect()
+    this.micSource = this.ctx.createMediaStreamSource(mic)
+    this.micSource.connect(this.micGain)
+  }
+
   /** Make a new line to `id`. */
   private open(id: PeerId): Line {
     const pc = new RTCPeerConnection({ iceServers: this.iceServers })
@@ -131,8 +184,8 @@ export class Voice {
     this.lines.set(id, line)
 
     // Send our mic down this line. With no mic, still ask to *receive* audio.
-    if (this.mic) {
-      for (const track of this.mic.getAudioTracks()) pc.addTrack(track, this.mic)
+    if (this.sending) {
+      for (const track of this.sending.getAudioTracks()) pc.addTrack(track, this.sending)
     } else {
       pc.addTransceiver('audio', { direction: 'recvonly' })
     }

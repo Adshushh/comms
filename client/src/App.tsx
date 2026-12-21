@@ -1,13 +1,15 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { openConnection, type Connection } from './lib/connection'
-import { getMic } from './lib/mic'
+import { canPickSpeaker, getMic, listDevices, type Devices } from './lib/mic'
 import { cleanName, saveName } from './lib/name'
 import { ERROR_TEXT, type ClientMsg, type IceServer, type PeerId, type ServerMsg } from './lib/protocol'
 import { updateRoom, type Room } from './lib/room'
+import { loadSettings, saveSettings, type Settings } from './lib/settings'
 import { SpeakingDetector } from './lib/speaking'
 import { Voice, type SignalData } from './lib/voice'
 import Home from './pages/Home'
 import RoomPage from './pages/RoomPage'
+import SettingsPanel from './pages/SettingsPanel'
 
 /** Top-level component: owns the server connection and shows home or room. */
 export default function App() {
@@ -32,6 +34,24 @@ export default function App() {
   const [speaking, setSpeaking] = useState<ReadonlySet<PeerId>>(new Set())
   // How loud each person is for you, in % (missing = 100).
   const [volumes, setVolumes] = useState<Record<PeerId, number>>({})
+  // The gear menu's settings (remembered in this browser), plus what it lists.
+  const [settings, setSettings] = useState(loadSettings)
+  const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [] })
+  const [hasMic, setHasMic] = useState(false)
+  const myIdRef = useRef<PeerId | null>(null)
+  // How loud our own mic is right now, for the level bar. useCallback keeps
+  // it the same function between renders, so the bar's animation doesn't restart.
+  const micLevel = useCallback(() => {
+    const id = myIdRef.current
+    return id === null ? 0 : (detector.current?.level(id) ?? 0)
+  }, [])
+
+  // Keep the mic/speaker lists fresh when a headset is plugged in or out.
+  useEffect(() => {
+    const refresh = () => void listDevices().then(setDevices)
+    navigator.mediaDevices.addEventListener('devicechange', refresh)
+    return () => navigator.mediaDevices.removeEventListener('devicechange', refresh)
+  }, [])
 
   /** Back to the home page, closing the connection, with an optional message. */
   function goHome(message = '') {
@@ -55,7 +75,10 @@ export default function App() {
    * never shows the popup), then call everyone already in the room.
    */
   async function startVoice(myId: PeerId, iceServers: IceServer[], callIds: PeerId[]) {
-    const mic = await getMic()
+    // Read straight from storage: this runs inside an older closure, so the
+    // `settings` state here could be out of date.
+    const saved = loadSettings()
+    const mic = await getMic(saved.inputId)
     if (!inRoom.current) {
       // Left while the mic popup was open.
       for (const t of mic?.getTracks() ?? []) t.stop()
@@ -67,8 +90,11 @@ export default function App() {
       setRoom((r) => r && { ...r, myMuted: true })
     }
 
+    setHasMic(!!mic)
+    myIdRef.current = myId
+    void listDevices().then(setDevices) // names are visible now that we have permission
+
     const speakingNow = new SpeakingDetector(setSpeaking)
-    if (mic) speakingNow.add(myId, mic)
     detector.current = speakingNow
     voice.current = new Voice(
       mic,
@@ -76,6 +102,10 @@ export default function App() {
       (to, data) => conn.current?.send({ type: 'signal', to, data }),
       (id, stream) => speakingNow.add(id, stream),
     )
+    voice.current.setMicVolume(saved.micVolume)
+    if (saved.outputId) voice.current.setOutput(saved.outputId).catch(() => {})
+    // Watch what we actually send (after the mic volume), for our own name and the level bar.
+    if (voice.current.outgoing) speakingNow.add(myId, voice.current.outgoing)
     if (import.meta.env.DEV) Object.assign(window, { commsVoice: voice.current }) // for testing
 
     for (const { from, data } of early.current.splice(0)) handleSignal(from, data)
@@ -94,7 +124,7 @@ export default function App() {
     switch (msg.type) {
       case 'created':
         inRoom.current = true
-        setScheme('light')
+        setScheme(loadSettings().theme ?? 'light')
         setRoom({
           code: msg.code,
           myId: msg.id,
@@ -109,7 +139,7 @@ export default function App() {
         break
       case 'joined':
         inRoom.current = true
-        setScheme('dark')
+        setScheme(loadSettings().theme ?? 'dark')
         setRoom({
           code: msg.code,
           myId: msg.id,
@@ -166,6 +196,17 @@ export default function App() {
     }
   }
 
+  /** A change from the gear menu: remember it and apply it straight away. */
+  function changeSettings(change: Partial<Settings>) {
+    const next = { ...settings, ...change }
+    setSettings(next)
+    saveSettings(next)
+    if (change.micVolume !== undefined) voice.current?.setMicVolume(change.micVolume)
+    if (change.inputId !== undefined) void voice.current?.setInput(change.inputId)
+    if (change.outputId !== undefined) voice.current?.setOutput(change.outputId).catch(() => {})
+    if (change.theme) setScheme(change.theme)
+  }
+
   if (room) {
     return (
       <RoomPage
@@ -174,6 +215,17 @@ export default function App() {
         scheme={scheme}
         speaking={speaking}
         volumes={volumes}
+        settingsPanel={
+          <SettingsPanel
+            settings={settings}
+            scheme={scheme}
+            devices={devices}
+            hasMic={hasMic}
+            canPickSpeaker={canPickSpeaker}
+            micLevel={micLevel}
+            onChange={changeSettings}
+          />
+        }
         onVolume={(id, percent) => {
           voice.current?.setVolume(id, percent)
           setVolumes((v) => ({ ...v, [id]: percent }))

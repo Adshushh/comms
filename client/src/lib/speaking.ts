@@ -39,6 +39,17 @@ export class SpeakingDetector {
     this.meters.delete(id)
   }
 
+  /** How loud someone is right now, 0–1 (for the mic level bar). */
+  level(id: PeerId): number {
+    const meter = this.meters.get(id)
+    if (!meter) return 0
+    const samples = new Float32Array(512)
+    meter.analyser.getFloatTimeDomainData(samples)
+    let sum = 0
+    for (const s of samples) sum += s * s
+    return Math.sqrt(sum / samples.length)
+  }
+
   close() {
     clearInterval(this.timer)
     void this.ctx.close()

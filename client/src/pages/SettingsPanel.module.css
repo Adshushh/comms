@@ -1,0 +1,116 @@
+/* The gear menu. Takes the place of the names while open. */
+.panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  width: 100%;
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  animation: appear 200ms ease both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.label {
+  font-size: 0.7rem;
+  letter-spacing: 0.22em;
+}
+
+.hint {
+  font-size: 0.6rem;
+  letter-spacing: 0.14em;
+  line-height: 1.6;
+  color: color-mix(in srgb, var(--fg) 55%, transparent);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.row input {
+  flex: 1;
+  accent-color: var(--fg);
+}
+
+.value {
+  width: 3rem;
+  text-align: right;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+}
+
+.meter {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--fg) 15%, transparent);
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--fg);
+}
+
+.select {
+  height: 2.75rem;
+  padding: 0 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+
+.select:disabled,
+.row input:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* DARK | LIGHT: the chosen one in swapped colours. */
+.segments {
+  display: flex;
+  border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.segments button {
+  flex: 1;
+  height: 2.6rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.18em;
+}
+
+.segments .on {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.segments button:focus-visible,
+.select:focus-visible {
+  outline: none;
+}

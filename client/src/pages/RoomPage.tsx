@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import BackButton from '../components/BackButton'
 import type { PeerId } from '../lib/protocol'
 import type { Room } from '../lib/room'
@@ -13,6 +13,8 @@ type Props = {
   speaking: ReadonlySet<PeerId>
   /** How loud each person is for you, in % (100 if not set). */
   volumes: Readonly<Record<PeerId, number>>
+  /** The gear menu's contents (built by App, which owns the settings). */
+  settingsPanel: ReactNode
   onToggleMute: () => void
   onLeave: () => void
   onVolume: (id: PeerId, percent: number) => void
@@ -42,12 +44,17 @@ export default function RoomPage(props: Props) {
   ]
 
   const [selectedId, setSelectedId] = useState<PeerId | null>(null)
+  const [showSettings, setShowSettings] = useState(false)
   // If they leave while selected, the panel simply closes.
   const selected = room.peers.find((p) => p.id === selectedId) ?? null
 
   // Escape closes the panel.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSelectedId(null)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setSelectedId(null)
+      setShowSettings(false)
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
@@ -75,21 +82,34 @@ export default function RoomPage(props: Props) {
             </>
           )}
         </div>
+        <button
+          className={`${styles.gear} ${showSettings ? styles.gearOn : ''}`}
+          onClick={() => setShowSettings(!showSettings)}
+          aria-label="Settings"
+          aria-expanded={showSettings}
+        >
+          <GearIcon />
+        </button>
       </header>
 
-      <ul className={styles.names}>
-        {people.map((p) => (
-          <Name
-            key={p.id}
-            person={p}
-            isHost={p.id === room.hostId}
-            speaking={speaking.has(p.id)}
-            volume={volumes[p.id] ?? 100}
-            selected={p.id === selected?.id}
-            onSelect={() => setSelectedId(p.id === selectedId ? null : p.id)}
-          />
-        ))}
-      </ul>
+      {/* While the gear menu is open, it takes the place of the names. */}
+      {showSettings ? (
+        props.settingsPanel
+      ) : (
+        <ul className={styles.names}>
+          {people.map((p) => (
+            <Name
+              key={p.id}
+              person={p}
+              isHost={p.id === room.hostId}
+              speaking={speaking.has(p.id)}
+              volume={volumes[p.id] ?? 100}
+              selected={p.id === selected?.id}
+              onSelect={() => setSelectedId(p.id === selectedId ? null : p.id)}
+            />
+          ))}
+        </ul>
+      )}
 
       <footer className={`${styles.controls} ${selected ? styles.open : ''}`}>
         {selected ? (
@@ -265,6 +285,16 @@ function InviteButton({ code, pin }: { code: string; pin: string }) {
     <button className={styles.tiny} onClick={copy}>
       {copied ? 'COPIED' : 'INVITE'}
     </button>
+  )
+}
+
+/** A gear (cog): opens settings. */
+function GearIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    </svg>
   )
 }
 

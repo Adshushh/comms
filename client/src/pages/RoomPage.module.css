@@ -209,6 +209,42 @@
   margin-right: -0.25em;
 }
 
+/* Gear, top-right, for everyone. Mirrors the ← on the left. */
+.gear {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  transition:
+    background 150ms ease,
+    color 150ms ease;
+}
+
+.gear svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Menu open: swapped colours. */
+.gearOn {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.gear:focus-visible {
+  outline: none;
+}
+
 /* Small faded labels: PIN, LOCKED, VOLUME, hints. */
 .small {
   font-size: 0.65rem;

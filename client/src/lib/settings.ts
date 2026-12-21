@@ -1,0 +1,27 @@
+// Settings from the gear menu, remembered in the browser between visits
+// (like the username). Only this browser knows them; nothing goes to the server.
+
+export type Settings = {
+  /** How loud your mic is sent, 0–200 (%). */
+  micVolume: number
+  /** Chosen microphone and speaker ('' = the browser's default). */
+  inputId: string
+  outputId: string
+  /** null = follow CREATE (light) / JOIN (dark) until you pick one. */
+  theme: 'light' | 'dark' | null
+}
+
+const KEY = 'comms:settings'
+const DEFAULTS: Settings = { micVolume: 100, inputId: '', outputId: '', theme: null }
+
+export function loadSettings(): Settings {
+  try {
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }
+  } catch {
+    return DEFAULTS // unreadable: start fresh
+  }
+}
+
+export function saveSettings(settings: Settings) {
+  localStorage.setItem(KEY, JSON.stringify(settings))
+}
