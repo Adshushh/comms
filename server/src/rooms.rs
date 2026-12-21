@@ -8,6 +8,7 @@
 
 use crate::protocol::{ErrorCode, IceServer, PeerId, PeerInfo, Pin, ServerMsg};
 use rand::Rng;
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -170,6 +171,30 @@ impl AppState {
         if room.members.is_empty() {
             rooms.remove(code);
         }
+    }
+
+    /// Pass a WebRTC setup message from `from` to `to`. Only works if both
+    /// are in room `code`, so you can't message strangers in other rooms.
+    pub fn relay(&self, code: &str, from: PeerId, to: PeerId, data: Value) {
+        let rooms = self.rooms.lock().unwrap();
+        let Some(room) = rooms.get(code) else { return };
+        if from == to || !room.members.iter().any(|m| m.id == from) {
+            return;
+        }
+        if let Some(target) = room.members.iter().find(|m| m.id == to) {
+            target.send(ServerMsg::Signal { from, data });
+        }
+    }
+
+    /// Record that `id` muted or unmuted, and tell everyone else.
+    pub fn set_muted(&self, code: &str, id: PeerId, muted: bool) {
+        let mut rooms = self.rooms.lock().unwrap();
+        let Some(room) = rooms.get_mut(code) else { return };
+        let Some(member) = room.members.iter_mut().find(|m| m.id == id) else {
+            return;
+        };
+        member.muted = muted;
+        room.broadcast(id, &ServerMsg::PeerMuted { id, muted });
     }
 
     #[cfg(test)]
@@ -342,6 +367,35 @@ mod tests {
         state.leave(&code, 1); // the host leaves
         assert!(matches!(ben_inbox.try_recv(), Ok(ServerMsg::PeerLeft { id: 1 })));
         assert!(matches!(ben_inbox.try_recv(), Ok(ServerMsg::HostChanged { id: 2 })));
+    }
+
+    #[test]
+    fn signals_only_reach_the_same_room() {
+        let state = AppState::default();
+        let (code, pin) = state.create_room(1, "Ana".into(), outbox().0);
+        let (ben_box, mut ben_inbox) = outbox();
+        state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
+        let (other_code, _) = state.create_room(3, "Eve".into(), outbox().0);
+
+        state.relay(&code, 1, 2, serde_json::json!({"sdp": "x"}));
+        assert!(matches!(ben_inbox.try_recv(), Ok(ServerMsg::Signal { from: 1, .. })));
+
+        // Eve is in another room: her message must not reach Ben.
+        state.relay(&other_code, 3, 2, serde_json::json!({"sdp": "x"}));
+        state.relay(&code, 3, 2, serde_json::json!({"sdp": "x"}));
+        assert!(ben_inbox.try_recv().is_err());
+    }
+
+    #[test]
+    fn mute_is_broadcast() {
+        let state = AppState::default();
+        let (ana_box, mut ana_inbox) = outbox();
+        let (code, pin) = state.create_room(1, "Ana".into(), ana_box);
+        state.join(&code, &pin, 2, "Ben".into(), outbox().0).unwrap();
+        ana_inbox.try_recv().unwrap(); // skip "Ben joined"
+
+        state.set_muted(&code, 2, true);
+        assert!(matches!(ana_inbox.try_recv(), Ok(ServerMsg::PeerMuted { id: 2, muted: true })));
     }
 
     #[test]

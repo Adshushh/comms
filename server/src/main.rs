@@ -171,6 +171,22 @@ fn handle_text(state: &AppState, conn: &mut Conn, text: &str) -> Option<ServerMs
             None
         }
 
+        ClientMsg::Signal { to, data } => {
+            let Some(code) = &conn.room else {
+                return error(ErrorCode::BadRequest);
+            };
+            state.relay(code, conn.id, to, data);
+            None
+        }
+
+        ClientMsg::Mute { muted } => {
+            let Some(code) = &conn.room else {
+                return error(ErrorCode::BadRequest);
+            };
+            state.set_muted(code, conn.id, muted);
+            None
+        }
+
         other => {
             // Not implemented yet. Safe to log: PINs are redacted.
             tracing::info!(id = conn.id, "got {other:?}");
