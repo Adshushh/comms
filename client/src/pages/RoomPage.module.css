@@ -218,6 +218,10 @@
 .button {
   flex: 1;
   height: 2.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
   border: 1px solid color-mix(in srgb, var(--fg) 40%, transparent);
   border-radius: 8px;
   font-size: 0.75rem;
@@ -239,6 +243,17 @@
   background: var(--fg);
   color: var(--bg);
   border-color: var(--fg);
+}
+
+/* Questions and hints in the bar: no default paragraph gaps (the panel's
+   own gap spaces them), and the hint sits close under the question. */
+.panel p {
+  margin: 0;
+  text-align: center;
+}
+
+.ask + .small {
+  margin-top: -0.4rem;
 }
 
 .ask {
@@ -263,6 +278,17 @@
   font-size: 0.95rem;
   letter-spacing: 0.25em;
   margin-right: -0.25em;
+}
+
+/* Icon inside a text button (LEAVE). */
+.buttonIcon {
+  width: 1.3em;
+  height: 1.3em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* Gear, top-right, for everyone. Mirrors the ← on the left. */

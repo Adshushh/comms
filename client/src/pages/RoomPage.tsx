@@ -45,6 +45,8 @@ export default function RoomPage(props: Props) {
 
   const [selectedId, setSelectedId] = useState<PeerId | null>(null)
   const [showSettings, setShowSettings] = useState(false)
+  // ← was tapped: the bottom bar asks "LEAVE ROOM?" before you go.
+  const [leaving, setLeaving] = useState(false)
   // If they leave while selected, the panel simply closes.
   const selected = room.peers.find((p) => p.id === selectedId) ?? null
 
@@ -54,6 +56,7 @@ export default function RoomPage(props: Props) {
       if (e.key !== 'Escape') return
       setSelectedId(null)
       setShowSettings(false)
+      setLeaving(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -62,7 +65,12 @@ export default function RoomPage(props: Props) {
   return (
     <main className={`${styles.room} ${scheme}`}>
       <header className={styles.bar}>
-        <BackButton onClick={props.onLeave} />
+        <BackButton
+          onClick={() => {
+            setSelectedId(null)
+            setLeaving(true)
+          }}
+        />
         <div className={styles.code}>
           {/* The lock shows for everyone while the host has the room locked. */}
           <span className={styles.codeLine}>
@@ -105,7 +113,10 @@ export default function RoomPage(props: Props) {
                 speaking={speaking.has(p.id)}
                 volume={volumes[p.id] ?? 100}
                 selected={p.id === selected?.id}
-                onSelect={() => setSelectedId(p.id === selectedId ? null : p.id)}
+                onSelect={() => {
+              setLeaving(false)
+              setSelectedId(p.id === selectedId ? null : p.id)
+            }}
               />
             ))}
           </ul>
@@ -121,8 +132,25 @@ export default function RoomPage(props: Props) {
         )}
       </div>
 
-      <footer className={`${styles.controls} ${selected ? styles.open : ''}`}>
-        {selected ? (
+      <footer className={`${styles.controls} ${selected || leaving ? styles.open : ''}`}>
+        {leaving ? (
+          <div className={styles.panel}>
+            <p className={styles.ask}>LEAVE ROOM?</p>
+            {isHost && room.peers.length > 0 && (
+              <p className={styles.small}>SOMEONE ELSE BECOMES HOST</p>
+            )}
+            <div className={styles.buttons}>
+              <button className={styles.button} onClick={() => setLeaving(false)}>
+                CANCEL
+              </button>
+              {/* No red allowed: an icon, clear wording and a filled button. */}
+              <button className={`${styles.button} ${styles.fill}`} onClick={props.onLeave}>
+                <ExitIcon />
+                LEAVE
+              </button>
+            </div>
+          </div>
+        ) : selected ? (
           <PersonPanel
             // A fresh panel per person, so a half-done KICK? doesn't carry over.
             key={selected.id}
@@ -295,6 +323,16 @@ function InviteButton({ code, pin }: { code: string; pin: string }) {
     <button className={styles.tiny} onClick={copy}>
       {copied ? 'COPIED' : 'INVITE'}
     </button>
+  )
+}
+
+/** A door with an arrow going out of it: leave. */
+function ExitIcon() {
+  return (
+    <svg className={styles.buttonIcon} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <path d="M16 17l5-5-5-5M21 12H9" />
+    </svg>
   )
 }
 
