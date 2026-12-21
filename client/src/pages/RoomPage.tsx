@@ -57,20 +57,24 @@ export default function RoomPage(props: Props) {
       <header className={styles.bar}>
         <BackButton onClick={props.onLeave} />
         <div className={styles.code}>
-          <span>{room.code}</span>
-          {isHost && room.pin ? (
-            <HostRow
-              pin={room.pin}
-              locked={room.locked}
-              onNewPin={props.onNewPin}
-              onLock={props.onLock}
-            />
-          ) : (
-            room.locked && <span className={styles.small}>LOCKED</span>
+          {/* The lock shows for everyone while the host has the room locked. */}
+          <span className={styles.codeLine}>
+            {room.code}
+            {room.locked && <LockIcon />}
+          </span>
+          {isHost && room.pin && (
+            <>
+              <span className={styles.small}>PIN {room.pin}</span>
+              <HostRow
+                code={room.code}
+                pin={room.pin}
+                locked={room.locked}
+                onNewPin={props.onNewPin}
+                onLock={props.onLock}
+              />
+            </>
           )}
         </div>
-        {/* Host only: only the host knows the PIN, so only their link works. */}
-        {isHost && room.pin ? <InviteButton code={room.code} pin={room.pin} /> : <span />}
       </header>
 
       <ul className={styles.names}>
@@ -221,8 +225,8 @@ function PersonPanel(props: {
   )
 }
 
-/** Under the code, host only: the PIN, a NEW PIN button, and LOCK. */
 function HostRow(props: {
+  code: string
   pin: string
   locked: boolean
   onNewPin: () => void
@@ -230,18 +234,18 @@ function HostRow(props: {
 }) {
   return (
     <span className={styles.hostRow}>
-      <span className={styles.small}>PIN {props.pin}</span>
       <button className={styles.tiny} onClick={props.onNewPin}>
-        NEW
+        NEW PIN
       </button>
       <button
         className={`${styles.tiny} ${props.locked ? styles.tinyOn : ''}`}
         onClick={() => props.onLock(!props.locked)}
         aria-pressed={props.locked}
       >
-        {/* Solid when on; the word stays short so it fits next to INVITE on phones. */}
-        LOCK
+        {props.locked ? 'UNLOCK' : 'LOCK'}
       </button>
+      {/* Host only: only the host knows the PIN, so only their link works. */}
+      <InviteButton code={props.code} pin={props.pin} />
     </span>
   )
 }
@@ -258,9 +262,19 @@ function InviteButton({ code, pin }: { code: string; pin: string }) {
   }
 
   return (
-    <button className={styles.invite} onClick={copy}>
+    <button className={styles.tiny} onClick={copy}>
       {copied ? 'COPIED' : 'INVITE'}
     </button>
+  )
+}
+
+/** A padlock, shown next to the code while the room is locked. */
+function LockIcon() {
+  return (
+    <svg className={styles.lock} viewBox="0 0 24 24" role="img" aria-label="Locked">
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
   )
 }
 

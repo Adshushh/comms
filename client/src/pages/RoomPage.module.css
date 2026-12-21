@@ -100,7 +100,8 @@
 
 /* Top bar: ← (from BackButton) left, room code centre, INVITE right. */
 .bar {
-  height: 4.75rem;
+  min-height: 4.75rem;
+  padding: 0.9rem 0; /* the host's version is taller: code, PIN, buttons */
 }
 
 .controls {
@@ -219,15 +220,33 @@
 .hostRow {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  margin-right: 0.25em; /* undo the code's letter-spacing fix */
+  gap: 0.4rem;
+  margin-top: 0.3rem;
+  margin-right: -0.25em; /* undo the code's letter-spacing fix */
+}
+
+.codeLine {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.lock {
+  width: 1em;
+  height: 1em;
+  margin-left: -0.15em; /* sits snug after the code's letter-spacing */
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .tiny {
-  padding: 0.2rem 0.4rem;
+  padding: 0.35rem 0.55rem;
   border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
-  border-radius: 5px;
-  font-size: 0.55rem;
+  border-radius: 6px;
+  font-size: 0.6rem;
   letter-spacing: 0.18em;
 }
 
@@ -236,19 +255,6 @@
   background: var(--fg);
   color: var(--bg);
   border-color: var(--fg);
-}
-
-.invite {
-  position: absolute;
-  top: 50%;
-  right: 1rem;
-  transform: translateY(-50%);
-  padding: 0.55rem 0.8rem;
-  border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
-  border-radius: 8px;
-  background: var(--bg);
-  font-size: 0.65rem;
-  letter-spacing: 0.18em;
 }
 
 /* Mic: filled (swapped colours) while live, an outline when muted. */
@@ -283,7 +289,7 @@
 }
 
 .mic:focus-visible,
-.invite:focus-visible {
+.tiny:focus-visible {
   outline: none;
 }
 
