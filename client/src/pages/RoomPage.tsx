@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import BackButton from '../components/BackButton'
-import { gridFor, useIsWide } from '../lib/layout'
 import type { PeerId } from '../lib/protocol'
 import type { Room } from '../lib/room'
 import styles from './RoomPage.module.css'
@@ -21,8 +20,9 @@ type Person = { id: PeerId; name: string; muted: boolean; isMe: boolean }
 const NOBODY: ReadonlySet<PeerId> = new Set()
 
 /**
- * The room: the screen splits into one block per person, username in the
- * centre. You're always the first block, then everyone in the order they joined.
+ * The room: everyone's username, big and stacked. Whoever is talking shows at
+ * full strength; everyone else fades back. Every name is the same size however
+ * many people there are. You're first, then everyone in the order they joined.
  */
 export default function RoomPage({
   room,
@@ -32,17 +32,13 @@ export default function RoomPage({
   onToggleMute,
   onLeave,
 }: Props) {
-  const wide = useIsWide()
   const people: Person[] = [
     { id: room.myId, name: myName, muted: room.myMuted, isMe: true },
     ...room.peers.map((p) => ({ ...p, isMe: false })),
   ]
 
-  const layout = gridFor(people.length, wide)
-
   return (
     <main className={`${styles.room} ${scheme}`}>
-      {/* Top bar: the blocks start below it, so nothing covers them. */}
       <header className={styles.bar}>
         <BackButton onClick={onLeave} />
         <div className={styles.code}>
@@ -52,28 +48,17 @@ export default function RoomPage({
         <InviteButton code={room.code} pin={room.pin} />
       </header>
 
-      {/* One flat grid: React keeps each person's block (by `key`) when the
-          layout changes, so only someone who just joined fades in. */}
-      <div
-        className={styles.grid}
-        style={{
-          gridTemplateColumns: `repeat(${layout.columns}, 1fr)`,
-          gridTemplateRows: `repeat(${layout.rows}, 1fr)`,
-          ['--most' as string]: layout.most,
-        }}
-      >
-        {people.map((p, i) => (
-          <Block
+      <ul className={styles.names}>
+        {people.map((p) => (
+          <Name
             key={p.id}
             person={p}
-            span={layout.spans[i]}
             isHost={p.id === room.hostId}
             speaking={speaking.has(p.id)}
           />
         ))}
-      </div>
+      </ul>
 
-      {/* Bottom bar, for the same reason. */}
       <footer className={styles.controls}>
         <button
           className={`${styles.mic} ${room.myMuted ? styles.micOff : ''}`}
@@ -88,19 +73,15 @@ export default function RoomPage({
   )
 }
 
-function Block(props: { person: Person; span: number; isHost: boolean; speaking: boolean }) {
-  const { person, span, isHost, speaking } = props
+function Name(props: { person: Person; isHost: boolean; speaking: boolean }) {
+  const { person, isHost, speaking } = props
   const tags = [person.isMe && 'YOU', isHost && 'HOST', person.muted && 'MUTED'].filter(Boolean)
-  const classes = [
-    styles.block,
-    speaking && styles.speaking,
-    person.muted && styles.muted,
-  ]
+  const classes = [styles.person, speaking && styles.speaking, person.muted && styles.muted]
   return (
-    <div className={classes.filter(Boolean).join(' ')} style={{ gridColumn: `span ${span}` }}>
+    <li className={classes.filter(Boolean).join(' ')}>
       <span className={styles.name}>{person.name}</span>
       {tags.length > 0 && <span className={styles.tags}>{tags.join(' · ')}</span>}
-    </div>
+    </li>
   )
 }
 
