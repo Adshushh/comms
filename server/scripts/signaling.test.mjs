@@ -1,0 +1,230 @@
+// End-to-end tests for the signaling server.
+//
+// Each test starts a fresh server on a random port, connects fake clients
+// over real WebSockets, and checks what they receive.
+//
+// Run from server/:   cargo build && node --test scripts/signaling.test.mjs
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const BINARY = fileURLToPath(new URL("../target/debug/server", import.meta.url));
+
+/** Start a server on a random port; stops itself when the test ends. */
+async function startServer(t) {
+  const port = 20000 + Math.floor(Math.random() * 40000);
+  const proc = spawn(BINARY, [], { env: { ...process.env, PORT: String(port) } });
+  t.after(() => proc.kill());
+
+  await new Promise((resolve, reject) => {
+    const onData = (chunk) => chunk.toString().includes("listening") && resolve();
+    proc.stdout.on("data", onData);
+    proc.stderr.on("data", onData);
+    proc.on("exit", (code) => reject(new Error(`server exited (${code}). Did you run cargo build?`)));
+  });
+  return `ws://127.0.0.1:${port}/ws`;
+}
+
+/** A fake browser: sends JSON, and lets a test wait for the next message. */
+async function connect(t, url) {
+  const ws = new WebSocket(url);
+  const queue = [];
+  const waiters = [];
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    const w = waiters.shift();
+    w ? w(msg) : queue.push(msg);
+  };
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = reject;
+  });
+  t.after(() => ws.close());
+
+  return {
+    ws,
+    send: (msg) => ws.send(JSON.stringify(msg)),
+    /** Next message from the server (fails after 2s). */
+    next: () =>
+      queue.length
+        ? Promise.resolve(queue.shift())
+        : new Promise((resolve, reject) => {
+            waiters.push(resolve);
+            setTimeout(() => reject(new Error("timed out waiting for a message")), 2000);
+          }),
+    /** Assert nothing else arrives in the next 200ms. */
+    async expectSilence() {
+      await new Promise((r) => setTimeout(r, 200));
+      assert.deepEqual(queue, []);
+    },
+  };
+}
+
+/** Create a room as `name`; returns the client plus code and PIN. */
+async function createRoom(t, url, name = "Ana") {
+  const c = await connect(t, url);
+  c.send({ type: "create", name });
+  const created = await c.next();
+  assert.equal(created.type, "created");
+  return { client: c, code: created.code, pin: created.pin, id: created.id };
+}
+
+async function joinRoom(t, url, code, pin, name) {
+  const c = await connect(t, url);
+  c.send({ type: "join", code, pin, name });
+  return { client: c, reply: await c.next() };
+}
+
+const wrongPin = (pin) => (pin === "0000" ? "1111" : "0000");
+
+test("create gives a 5-letter code and a 4-digit PIN", async (t) => {
+  const url = await startServer(t);
+  const { code, pin } = await createRoom(t, url);
+  assert.match(code, /^[A-HJ-NP-Z]{5}$/); // no I or O
+  assert.match(pin, /^\d{4}$/);
+});
+
+test("join: wrong PIN is refused, right PIN gets in, others are told", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url, "Ana");
+
+  const bad = await joinRoom(t, url, host.code, wrongPin(host.pin), "Ben");
+  assert.deepEqual(bad.reply, { type: "error", error: "BAD_PIN" });
+
+  const ben = await joinRoom(t, url, host.code.toLowerCase(), host.pin, "  Ben  ");
+  assert.equal(ben.reply.type, "joined");
+  assert.equal(ben.reply.hostId, host.id);
+  assert.deepEqual(ben.reply.peers, [{ id: host.id, name: "Ana", muted: false }]);
+  assert.ok(ben.reply.iceServers.length > 0);
+
+  assert.deepEqual(await host.client.next(), { type: "peer-joined", id: ben.reply.id, name: "Ben" });
+});
+
+test("unknown room and garbage messages", async (t) => {
+  const url = await startServer(t);
+  const { reply } = await joinRoom(t, url, "ZZZZZ", "1234", "Ben");
+  assert.deepEqual(reply, { type: "error", error: "NOT_FOUND" });
+
+  const c = await connect(t, url);
+  for (const bad of ["not json", '{"type":"explode"}', '{"type":"join","code":"AB","pin":"1234"}']) {
+    c.ws.send(bad);
+    assert.deepEqual(await c.next(), { type: "error", error: "BAD_REQUEST" });
+  }
+});
+
+test("signals reach only the named peer; mute is broadcast", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  const ben = await joinRoom(t, url, host.code, host.pin, "Ben");
+  const cat = await joinRoom(t, url, host.code, host.pin, "Cat");
+  await host.client.next(); // Ben joined
+  await host.client.next(); // Cat joined
+  await ben.client.next(); // Cat joined
+
+  cat.client.send({ type: "signal", to: host.id, data: { sdp: "offer" } });
+  assert.deepEqual(await host.client.next(), { type: "signal", from: cat.reply.id, data: { sdp: "offer" } });
+  await ben.client.expectSilence();
+
+  ben.client.send({ type: "mute", muted: true });
+  const muted = { type: "peer-muted", id: ben.reply.id, muted: true };
+  assert.deepEqual(await host.client.next(), muted);
+  assert.deepEqual(await cat.client.next(), muted);
+});
+
+test("when the host leaves, the oldest member becomes host", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  const ben = await joinRoom(t, url, host.code, host.pin, "Ben");
+  const cat = await joinRoom(t, url, host.code, host.pin, "Cat");
+  await cat.client.expectSilence();
+
+  host.client.send({ type: "leave" });
+  assert.deepEqual(await cat.client.next(), { type: "peer-left", id: host.id });
+  assert.deepEqual(await cat.client.next(), { type: "host-changed", id: ben.reply.id });
+});
+
+test("the room is deleted when the last person leaves", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  host.client.send({ type: "leave" });
+  await new Promise((r) => setTimeout(r, 100));
+
+  const { reply } = await joinRoom(t, url, host.code, host.pin, "Ben");
+  assert.deepEqual(reply, { type: "error", error: "NOT_FOUND" });
+});
+
+test("host can kick and reset the PIN; others can't", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  const ben = await joinRoom(t, url, host.code, host.pin, "Ben");
+  const cat = await joinRoom(t, url, host.code, host.pin, "Cat");
+  await host.client.next();
+  await host.client.next();
+  await ben.client.next();
+
+  // Ben isn't host: both are refused.
+  ben.client.send({ type: "kick", id: cat.reply.id });
+  assert.deepEqual(await ben.client.next(), { type: "error", error: "BAD_REQUEST" });
+  ben.client.send({ type: "reset-pin" });
+  assert.deepEqual(await ben.client.next(), { type: "error", error: "BAD_REQUEST" });
+
+  host.client.send({ type: "kick", id: cat.reply.id });
+  assert.deepEqual(await cat.client.next(), { type: "kicked" });
+  assert.deepEqual(await ben.client.next(), { type: "peer-left", id: cat.reply.id });
+  assert.deepEqual(await host.client.next(), { type: "peer-left", id: cat.reply.id });
+
+  host.client.send({ type: "reset-pin" });
+  const reset = await host.client.next();
+  assert.equal(reset.type, "pin-reset");
+  assert.notEqual(reset.pin, host.pin);
+  await ben.client.expectSilence(); // only the host is told the new PIN
+
+  const old = await joinRoom(t, url, host.code, host.pin, "Dan");
+  assert.deepEqual(old.reply, { type: "error", error: "BAD_PIN" });
+  const fresh = await joinRoom(t, url, host.code, reset.pin, "Dan");
+  assert.equal(fresh.reply.type, "joined");
+});
+
+test("rooms hold at most 8 people", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  for (let i = 2; i <= 8; i++) {
+    const { reply } = await joinRoom(t, url, host.code, host.pin, `P${i}`);
+    assert.equal(reply.type, "joined");
+  }
+  const { reply } = await joinRoom(t, url, host.code, host.pin, "Ninth");
+  assert.deepEqual(reply, { type: "error", error: "FULL" });
+});
+
+test("5 wrong PINs lock that room, even for the right PIN", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  const c = await connect(t, url);
+  for (let i = 0; i < 5; i++) {
+    c.send({ type: "join", code: host.code, pin: wrongPin(host.pin) });
+    assert.deepEqual(await c.next(), { type: "error", error: "BAD_PIN" });
+  }
+  c.send({ type: "join", code: host.code, pin: host.pin });
+  assert.deepEqual(await c.next(), { type: "error", error: "LOCKED" });
+});
+
+test("too many attempts from one IP are rate limited", async (t) => {
+  const url = await startServer(t);
+  const c = await connect(t, url);
+  let last;
+  for (let i = 0; i < 21; i++) {
+    c.send({ type: "join", code: "ZZZZZ", pin: "1234" });
+    last = await c.next();
+  }
+  assert.deepEqual(last, { type: "error", error: "RATE_LIMITED" });
+});
+
+test("oversized messages close the connection", async (t) => {
+  const url = await startServer(t);
+  const c = await connect(t, url);
+  const closed = new Promise((resolve) => (c.ws.onclose = resolve));
+  c.ws.send("x".repeat(100 * 1024));
+  await closed;
+});
