@@ -22,6 +22,11 @@
   stroke-linejoin: round;
 }
 
+.inline {
+  position: static;
+  margin-left: -10px; /* line the arrow itself up with the text below */
+}
+
 .back:hover {
   opacity: 0.6;
 }

@@ -83,7 +83,7 @@ export default function RoomPage(props: Props) {
           )}
         </div>
         <button
-          className={`${styles.gear} ${showSettings ? styles.gearOn : ''}`}
+          className={styles.gear}
           onClick={() => setShowSettings(!showSettings)}
           aria-label="Settings"
           aria-expanded={showSettings}
@@ -110,7 +110,15 @@ export default function RoomPage(props: Props) {
             ))}
           </ul>
         </div>
-        {showSettings && <aside className={styles.side}>{props.settingsPanel}</aside>}
+        {showSettings && (
+          <aside className={styles.side}>
+            <div className={styles.sideTop}>
+              <BackButton inline onClick={() => setShowSettings(false)} />
+              <span>SETTINGS</span>
+            </div>
+            {props.settingsPanel}
+          </aside>
+        )}
       </div>
 
       <footer className={`${styles.controls} ${selected ? styles.open : ''}`}>
@@ -131,7 +139,7 @@ export default function RoomPage(props: Props) {
           />
         ) : (
           <button
-            className={`${styles.mic} ${room.myMuted ? styles.micOff : ''}`}
+            className={styles.mic}
             onClick={props.onToggleMute}
             aria-label={room.myMuted ? 'Unmute' : 'Mute'}
             aria-pressed={room.myMuted}

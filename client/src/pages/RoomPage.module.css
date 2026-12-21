@@ -42,6 +42,18 @@
   }
 }
 
+/* ← SETTINGS at the top of the column. */
+.sideTop {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 1.25rem 1.75rem 0;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.22em;
+}
+
 /* ...and over the names on a phone, where there's no room beside them. */
 @media (max-width: 720px) {
   .side {
@@ -263,10 +275,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  transition:
-    background 150ms ease,
-    color 150ms ease;
+  transition: opacity 150ms ease;
+}
+
+.gear:hover {
+  opacity: 0.6;
 }
 
 .gear svg {
@@ -277,12 +290,6 @@
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-/* Menu open: swapped colours. */
-.gearOn {
-  background: var(--fg);
-  color: var(--bg);
 }
 
 .gear:focus-visible {
@@ -339,28 +346,23 @@
 
 /* Mic: filled (swapped colours) while live, an outline when muted. */
 .mic {
+  /* Just the icon: a mic, or a mic with a line through it when muted.
+     The button stays 64px so it's easy to hit. */
   width: 64px;
   height: 64px;
-  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--fg);
-  color: var(--bg);
-  border: 2px solid var(--fg);
-  transition:
-    background 150ms ease,
-    color 150ms ease;
+  transition: opacity 150ms ease;
 }
 
-.micOff {
-  background: var(--bg);
-  color: var(--fg);
+.mic:hover {
+  opacity: 0.6;
 }
 
 .mic svg {
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
