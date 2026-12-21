@@ -51,6 +51,7 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }:
     if (busy) return
     if (code.length !== CODE_LENGTH) return setError('Enter the 5-letter room code')
     if (pin.length !== PIN_LENGTH) return setError('Enter the 4-digit PIN')
+    if (!name) return setError('Enter a username')
     onJoin(code, pin, name)
   }
 
@@ -87,10 +88,11 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }:
         value={name}
         onChange={(e) => {
           setName(cleanName(e.target.value)) // uppercase, A-Z and 0-9 only
+          setError('')
           onEdit()
         }}
         placeholder="USERNAME"
-        aria-label="Username (optional)"
+        aria-label="Username"
         maxLength={MAX_NAME_LENGTH}
         autoComplete="nickname"
         autoCapitalize="characters"

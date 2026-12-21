@@ -260,6 +260,15 @@ test("a username already in the room is refused", async (t) => {
   await host.client.expectSilence(); // nobody joined
 });
 
+test("a username is required", async (t) => {
+  const url = await startServer(t);
+  const c = await connect(t, url);
+  c.send({ type: "create", name: " !? " }); // nothing usable once cleaned
+  assert.deepEqual(await c.next(), { type: "error", error: "BAD_REQUEST" });
+  c.send({ type: "create" }); // no name at all
+  assert.deepEqual(await c.next(), { type: "error", error: "BAD_REQUEST" });
+});
+
 test("rooms hold at most 8 people", async (t) => {
   const url = await startServer(t);
   const host = await createRoom(t, url);
@@ -276,10 +285,10 @@ test("5 wrong PINs lock that room, even for the right PIN", async (t) => {
   const host = await createRoom(t, url);
   const c = await connect(t, url);
   for (let i = 0; i < 5; i++) {
-    c.send({ type: "join", code: host.code, pin: wrongPin(host.pin) });
+    c.send({ type: "join", code: host.code, pin: wrongPin(host.pin), name: "Eve" });
     assert.deepEqual(await c.next(), { type: "error", error: "BAD_PIN" });
   }
-  c.send({ type: "join", code: host.code, pin: host.pin });
+  c.send({ type: "join", code: host.code, pin: host.pin, name: "Eve" });
   assert.deepEqual(await c.next(), { type: "error", error: "LOCKED" });
 });
 
@@ -288,7 +297,7 @@ test("too many attempts from one IP are rate limited", async (t) => {
   const c = await connect(t, url);
   let last;
   for (let i = 0; i < 21; i++) {
-    c.send({ type: "join", code: "ZZZZZ", pin: "1234" });
+    c.send({ type: "join", code: "ZZZZZ", pin: "1234", name: "Eve" });
     last = await c.next();
   }
   assert.deepEqual(last, { type: "error", error: "RATE_LIMITED" });

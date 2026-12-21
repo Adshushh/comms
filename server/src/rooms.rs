@@ -363,21 +363,17 @@ pub fn valid_pin(pin: &Pin) -> bool {
 }
 
 /// Tidy a user-supplied username: keep only letters A-Z and digits 0-9,
-/// uppercased (so "ad esh!" becomes "ADESH"), cap at 12 characters, and use
-/// "GUEST" if nothing is left. The website does the same as you type; this is
-/// the check that can't be skipped.
-pub fn clean_name(raw: &str) -> String {
+/// uppercased (so "ad esh!" becomes "ADESH"), cap at 12 characters. `None` if
+/// nothing is left: a username is required. The website does the same as you
+/// type; this is the check that can't be skipped.
+pub fn clean_name(raw: &str) -> Option<String> {
     let name: String = raw
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .map(|c| c.to_ascii_uppercase())
         .take(MAX_NAME_CHARS)
         .collect();
-    if name.is_empty() {
-        "GUEST".to_string()
-    } else {
-        name
-    }
+    (!name.is_empty()).then_some(name)
 }
 
 #[cfg(test)]
@@ -417,13 +413,14 @@ mod tests {
 
     #[test]
     fn names_are_cleaned() {
-        assert_eq!(clean_name(""), "GUEST");
-        assert_eq!(clean_name("  !? "), "GUEST");
-        assert_eq!(clean_name("  ana  "), "ANA");
-        assert_eq!(clean_name("Ad esh_2!"), "ADESH2");
-        assert_eq!(clean_name("A\nn\ta"), "ANA");
-        assert_eq!(clean_name("Zoë"), "ZO"); // non-English letters are dropped
-        assert_eq!(clean_name(&"x".repeat(50)).chars().count(), 12);
+        let clean = |raw: &str| clean_name(raw).unwrap_or_default();
+        assert_eq!(clean_name(""), None); // a username is required
+        assert_eq!(clean_name("  !? "), None); // nothing usable left
+        assert_eq!(clean("  ana  "), "ANA");
+        assert_eq!(clean("Ad esh_2!"), "ADESH2");
+        assert_eq!(clean("A\nn\ta"), "ANA");
+        assert_eq!(clean("Zoë"), "ZO"); // non-English letters are dropped
+        assert_eq!(clean(&"x".repeat(50)).chars().count(), 12);
     }
 
     #[test]
@@ -468,7 +465,9 @@ mod tests {
         );
 
         for id in 2..=8 {
-            state.join(&code, &pin, id, format!("P{id}"), outbox().0).unwrap();
+            state
+                .join(&code, &pin, id, format!("P{id}"), outbox().0)
+                .unwrap();
         }
         assert_eq!(
             err(state.join(&code, &pin, 9, "B".into(), outbox().0)),

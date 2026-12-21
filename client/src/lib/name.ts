@@ -24,8 +24,3 @@ export function loadName(): string {
 export function saveName(name: string) {
   localStorage.setItem(KEY, cleanName(name))
 }
-
-/** What the room shows: the username, or "GUEST" if it's blank (as the server does). */
-export function displayName(name: string): string {
-  return cleanName(name) || 'GUEST'
-}

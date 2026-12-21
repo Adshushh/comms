@@ -15,10 +15,13 @@ type Props = {
 export default function CreateForm({ busy, serverError, onEdit, onCreate, onClose }: Props) {
   // Start with the name used last time (empty on a first visit).
   const [name, setName] = useState(loadName)
+  const [error, setError] = useState('')
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    if (!busy) onCreate(name)
+    if (busy) return
+    if (!name) return setError('Enter a username')
+    onCreate(name)
   }
 
   function keyDown(e: KeyboardEvent) {
@@ -32,10 +35,11 @@ export default function CreateForm({ busy, serverError, onEdit, onCreate, onClos
         value={name}
         onChange={(e) => {
           setName(cleanName(e.target.value)) // uppercase, A-Z and 0-9 only
+          setError('')
           onEdit()
         }}
         placeholder="USERNAME"
-        aria-label="Username (optional)"
+        aria-label="Username"
         maxLength={MAX_NAME_LENGTH}
         autoFocus
         autoComplete="nickname"
@@ -47,7 +51,7 @@ export default function CreateForm({ busy, serverError, onEdit, onCreate, onClos
         {busy ? '…' : 'GO'}
       </button>
       <p className={styles.error} role="alert">
-        {serverError}
+        {error || serverError}
       </p>
     </form>
   )

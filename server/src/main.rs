@@ -199,12 +199,13 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             if conn.room.is_some() {
                 return error(ErrorCode::BadRequest); // already in a room
             }
+            let Some(name) = clean_name(&name) else {
+                return error(ErrorCode::BadRequest); // username is required
+            };
             if let Err(e) = app.guard.allow_attempt(conn.ip, Instant::now()) {
                 return error(e);
             }
-            let (code, pin) =
-                app.rooms
-                    .create_room(conn.id, clean_name(&name), conn.outbox.clone());
+            let (code, pin) = app.rooms.create_room(conn.id, name, conn.outbox.clone());
             tracing::info!(id = conn.id, %code, "room created");
             conn.room = Some(code.clone());
             Some(ServerMsg::Created {
@@ -225,6 +226,9 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             if !valid_pin(&pin) {
                 return error(ErrorCode::BadRequest);
             }
+            let Some(name) = clean_name(&name) else {
+                return error(ErrorCode::BadRequest); // username is required
+            };
             let now = Instant::now();
             // Rate limit first, then lockout, and only then look at the PIN.
             let checks = app
@@ -236,7 +240,7 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             }
             match app
                 .rooms
-                .join(&code, &pin, conn.id, clean_name(&name), conn.outbox.clone())
+                .join(&code, &pin, conn.id, name, conn.outbox.clone())
             {
                 Ok(reply) => {
                     tracing::info!(id = conn.id, %code, "joined room");

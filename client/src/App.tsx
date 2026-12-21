@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { openConnection, type Connection } from './lib/connection'
 import { getMic } from './lib/mic'
-import { displayName, saveName } from './lib/name'
+import { cleanName, saveName } from './lib/name'
 import { ERROR_TEXT, type ClientMsg, type IceServer, type PeerId, type ServerMsg } from './lib/protocol'
 import { updateRoom, type Room } from './lib/room'
 import { SpeakingDetector } from './lib/speaking'
@@ -150,7 +150,7 @@ export default function App() {
   /** Connect to the server and send the first message (create or join). */
   async function start(first: ClientMsg & { name: string }) {
     saveName(first.name) // remembered for next time
-    setMyName(displayName(first.name))
+    setMyName(cleanName(first.name))
     setBusy(true)
     setError('')
     try {
