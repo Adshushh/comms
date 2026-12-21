@@ -2,7 +2,7 @@
    muted states) is made from these two, by swapping them or fading them. */
 :root {
   --black: #1c1c1c; /* "light black" */
-  --white: #ecebe6; /* "dark white" */
+  --white: #dad8d1; /* "dark white" */
 
   /* One font for the whole app. Everything inherits it from here. */
   --font: 'Archivo Black', system-ui, sans-serif;
