@@ -2,7 +2,7 @@
 
 const KEY = 'comms:name'
 /** Same limit the server enforces. */
-export const MAX_NAME_LENGTH = 24
+export const MAX_NAME_LENGTH = 12
 
 /**
  * Usernames are letters A-Z and digits 0-9 only, in capitals: "ad esh!" → "ADESH".

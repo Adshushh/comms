@@ -18,7 +18,7 @@ use tokio::sync::mpsc;
 /// 24 letters: A-Z without I and O (they look like 1 and 0).
 const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
 const CODE_LEN: usize = 5;
-const MAX_NAME_CHARS: usize = 24;
+const MAX_NAME_CHARS: usize = 12;
 /// Mesh limit: everyone connects to everyone, so keep rooms small.
 pub const MAX_MEMBERS: usize = 8;
 
@@ -307,7 +307,7 @@ pub fn valid_pin(pin: &Pin) -> bool {
 }
 
 /// Tidy a user-supplied username: keep only letters A-Z and digits 0-9,
-/// uppercased (so "ad esh!" becomes "ADESH"), cap at 24 characters, and use
+/// uppercased (so "ad esh!" becomes "ADESH"), cap at 12 characters, and use
 /// "GUEST" if nothing is left. The website does the same as you type; this is
 /// the check that can't be skipped.
 pub fn clean_name(raw: &str) -> String {
@@ -367,7 +367,7 @@ mod tests {
         assert_eq!(clean_name("Ad esh_2!"), "ADESH2");
         assert_eq!(clean_name("A\nn\ta"), "ANA");
         assert_eq!(clean_name("Zoë"), "ZO"); // non-English letters are dropped
-        assert_eq!(clean_name(&"x".repeat(50)).chars().count(), 24);
+        assert_eq!(clean_name(&"x".repeat(50)).chars().count(), 12);
     }
 
     #[test]
