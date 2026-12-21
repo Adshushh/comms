@@ -1,8 +1,11 @@
+import BackButton from '../components/BackButton'
 import type { Room } from '../lib/room'
 import styles from './RoomPage.module.css'
 
 type Props = {
   room: Room
+  /** Colours of the half you came from (see index.css). */
+  scheme: 'light' | 'dark'
   onLeave: () => void
 }
 
@@ -10,7 +13,7 @@ type Props = {
  * Temporary room screen: code, PIN (host only) and who's here.
  * The real design (avatars, speaking ring, controls) replaces this later.
  */
-export default function RoomPage({ room, onLeave }: Props) {
+export default function RoomPage({ room, scheme, onLeave }: Props) {
   const iAmHost = room.myId === room.hostId
   const people = [
     { id: room.myId, name: 'You' },
@@ -18,7 +21,8 @@ export default function RoomPage({ room, onLeave }: Props) {
   ]
 
   return (
-    <main className={styles.room}>
+    <main className={`${styles.room} ${scheme}`}>
+      <BackButton onClick={onLeave} />
       <header className={styles.header}>
         <span className={styles.code}>{room.code}</span>
         {iAmHost && room.pin && <span className={styles.pin}>PIN {room.pin}</span>}

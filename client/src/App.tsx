@@ -10,6 +10,9 @@ const NAME_KEY = 'comms:name'
 /** Top-level component: owns the server connection and shows home or room. */
 export default function App() {
   const [room, setRoom] = useState<Room | null>(null)
+  // The room keeps the colours of the half you came from:
+  // CREATE (off-white) → "light", JOIN (black) → "dark".
+  const [scheme, setScheme] = useState<'light' | 'dark'>('dark')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // useRef holds a value that isn't drawn on screen, so changing it doesn't
@@ -33,11 +36,13 @@ export default function App() {
     switch (msg.type) {
       case 'created':
         inRoom.current = true
+        setScheme('light')
         setRoom({ code: msg.code, myId: msg.id, hostId: msg.id, pin: msg.pin, peers: [] })
         setBusy(false)
         break
       case 'joined':
         inRoom.current = true
+        setScheme('dark')
         setRoom({ code: msg.code, myId: msg.id, hostId: msg.hostId, pin: null, peers: msg.peers })
         setBusy(false)
         break
@@ -76,6 +81,7 @@ export default function App() {
     return (
       <RoomPage
         room={room}
+        scheme={scheme}
         onLeave={() => {
           conn.current?.send({ type: 'leave' })
           goHome()

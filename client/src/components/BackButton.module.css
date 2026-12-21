@@ -1,0 +1,31 @@
+.back {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  /* 44px: Apple's and Google's minimum comfortable tap size. */
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  transition: opacity 150ms ease;
+}
+
+.back svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor; /* same colour as the surrounding text */
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.back:hover {
+  opacity: 0.6;
+}
+
+.back:focus-visible {
+  outline: none;
+}

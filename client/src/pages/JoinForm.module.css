@@ -1,3 +1,5 @@
+/* Colours come from --fg / --bg (see index.css), so the form looks right on
+   either section. color-mix(... 30%, transparent) = the text colour, faded. */
 .form {
   width: min(320px, 100% - 3rem);
   display: flex;
@@ -20,23 +22,12 @@
   }
 }
 
-.title {
-  font-family: var(--font-display);
-  font-size: 2.25rem;
-  letter-spacing: 0.1em;
-  margin: 0 -0.1em 0.75rem 0;
-}
-
-.title:focus-visible {
-  outline: none;
-}
-
 .input {
   height: 3.5rem;
-  border: 1px solid rgb(236 235 230 / 30%);
+  border: 1px solid color-mix(in srgb, var(--fg) 30%, transparent);
   border-radius: 10px;
   background: transparent;
-  color: var(--white);
+  color: var(--fg);
   font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 1.5rem;
   letter-spacing: 0.4em;
@@ -47,19 +38,19 @@
 }
 
 .input::placeholder {
-  color: rgb(236 235 230 / 35%);
+  color: color-mix(in srgb, var(--fg) 35%, transparent);
 }
 
 .input:focus {
-  border-color: var(--white);
+  border-color: var(--fg);
 }
 
 .go {
   height: 3.5rem;
   margin-top: 0.4rem;
   border-radius: 10px;
-  background: var(--white);
-  color: var(--black);
+  background: var(--fg); /* the "swapped" colours: main action */
+  color: var(--bg);
   font-family: var(--font-display);
   font-size: 1.25rem;
   letter-spacing: 0.15em;
@@ -81,5 +72,5 @@
   letter-spacing: normal;
   font-size: 0.9rem;
   text-align: center;
-  color: rgb(236 235 230 / 65%);
+  color: color-mix(in srgb, var(--fg) 65%, transparent);
 }

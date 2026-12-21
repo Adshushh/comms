@@ -13,6 +13,25 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* Two colour schemes made from the same two colours. Any screen with class
+   "light" or "dark" gets --bg (background) and --fg (text and lines), so the
+   same component can sit on either section's colours. */
+.light {
+  --bg: var(--white);
+  --fg: var(--black);
+}
+
+.dark {
+  --bg: var(--black);
+  --fg: var(--white);
+}
+
+.light,
+.dark {
+  background: var(--bg);
+  color: var(--fg);
+}
+
 *,
 *::before,
 *::after {

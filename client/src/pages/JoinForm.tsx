@@ -55,10 +55,6 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }:
 
   return (
     <form className={styles.form} onSubmit={submit} onKeyDown={keyDown} noValidate>
-      <button type="button" className={styles.title} onClick={onClose} aria-label="Close join">
-        JOIN
-      </button>
-
       <input
         className={styles.input}
         value={code}

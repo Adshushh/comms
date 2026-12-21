@@ -1,5 +1,6 @@
 /* A ".module.css" file: Vite renames these classes so they can't clash with
-   any other file's classes. In the component you use them as styles.half. */
+   any other file's classes. In the component you use them as styles.half.
+   The colours come from the global "light" / "dark" classes in index.css. */
 
 .home {
   position: relative; /* so .notice can sit at its bottom edge */
@@ -10,21 +11,30 @@
 }
 
 .half {
-  flex: 1;
+  position: relative; /* so the ← button sits in this half's corner */
+  flex: 1 1 0;
+  min-width: 0; /* allow shrinking all the way to nothing */
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-display);
   font-size: clamp(2.5rem, 8vw, 6rem); /* scales with screen width, within limits */
   letter-spacing: 0.1em;
-  transition:
-    flex-grow 300ms ease,
-    flex-basis 300ms ease,
-    font-size 300ms ease;
+  transition: flex-grow 300ms ease;
 }
 
-/* The JOIN half is a <section> (a button can't contain inputs), so this inner
-   button fills it while the form is closed. */
+/* One half is open: it takes the whole screen, the other shrinks to nothing. */
+.opened .half {
+  flex-grow: 0;
+}
+
+.opened .half.active {
+  flex-grow: 1;
+}
+
+/* Before a half is opened, a button fills it so the whole half is tappable. */
 .fill {
   width: 100%;
   height: 100%;
@@ -37,33 +47,36 @@
   outline: none;
 }
 
-.create {
-  background: var(--white);
-  color: var(--black);
-}
-
-.join {
-  background: var(--black);
-  color: var(--white);
-}
-
-/* Mouse users: the half you point at grows a little. */
+/* Mouse users: the half you point at grows a little (only before opening). */
 @media (hover: hover) {
-  .half:hover {
+  .home:not(.opened) .half:hover {
     flex-grow: 1.15;
   }
 }
 
 /* The word itself. letter-spacing also adds space after the last letter, which
-   would push the word off-centre; the negative margin cancels that out. */
+   would push the word off-centre; the negative margin cancels that out.
+   nowrap stops it wrapping onto two lines while its half shrinks. */
 .label {
   margin-right: -0.1em;
+  white-space: nowrap;
 }
 
-/* No visible focus indicator (design choice). Keyboard users can still Tab
-   between the halves and press Space or Enter. */
-.half:focus-visible {
-  outline: none;
+/* "…" while a room is being created, or why it failed. */
+.status {
+  margin: 0;
+  padding: 0 1.5rem;
+  text-align: center;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  letter-spacing: normal;
+  animation: appear 250ms ease both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
 }
 
 /* A message across the bottom of the page. It spans both halves, so it uses
@@ -83,29 +96,18 @@
   pointer-events: none; /* taps go through to the halves */
 }
 
-/* JOIN is open: CREATE shrinks to a narrow strip, JOIN takes the rest. */
-.joining .create {
-  flex-grow: 0.25;
-  font-size: clamp(1.25rem, 2.5vw, 2rem);
-}
-
 /* Phones (narrow screens): stack the halves top and bottom. */
 @media (max-width: 640px) {
   .home {
     flex-direction: column;
   }
-
-  /* With JOIN open, CREATE becomes a thin bar at the top, leaving room for
-     the on-screen keyboard. */
-  .joining .create {
-    flex: 0 0 4rem;
-    font-size: 1.25rem;
-  }
 }
 
 /* People who've asked their OS for less motion get no animations. */
 @media (prefers-reduced-motion: reduce) {
-  .half {
+  .half,
+  .status {
     transition: none;
+    animation: none;
   }
 }
