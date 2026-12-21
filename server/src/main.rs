@@ -163,6 +163,14 @@ fn handle_text(state: &AppState, conn: &mut Conn, text: &str) -> Option<ServerMs
             }
         }
 
+        ClientMsg::Leave => {
+            // The connection stays open, so they can create or join again.
+            if let Some(code) = conn.room.take() {
+                state.leave(&code, conn.id);
+            }
+            None
+        }
+
         other => {
             // Not implemented yet. Safe to log: PINs are redacted.
             tracing::info!(id = conn.id, "got {other:?}");

@@ -60,6 +60,26 @@ impl Room {
             m.send(msg.clone());
         }
     }
+
+    /// Take `id` out of the room and tell everyone else. If they were the
+    /// host, the oldest remaining member takes over. Returns `false` if `id`
+    /// wasn't in the room.
+    fn remove(&mut self, id: PeerId) -> bool {
+        let before = self.members.len();
+        self.members.retain(|m| m.id != id); // keep everyone except `id`
+        if self.members.len() == before {
+            return false;
+        }
+
+        self.broadcast(id, &ServerMsg::PeerLeft { id });
+        if self.host == id
+            && let Some(oldest) = self.members.first()
+        {
+            self.host = oldest.id;
+            self.broadcast(id, &ServerMsg::HostChanged { id: oldest.id });
+        }
+        true
+    }
 }
 
 /// Everything the server remembers. One copy, shared by all connections.
@@ -146,7 +166,7 @@ impl AppState {
         let Some(room) = rooms.get_mut(code) else {
             return;
         };
-        room.members.retain(|m| m.id != id); // keep everyone except `id`
+        room.remove(id);
         if room.members.is_empty() {
             rooms.remove(code);
         }
@@ -308,6 +328,20 @@ mod tests {
 
         state.leave(&code, 1);
         assert_eq!(state.room_count(), 0);
+    }
+
+    #[test]
+    fn host_leaving_hands_over_to_oldest() {
+        let state = AppState::default();
+        let (code, pin) = state.create_room(1, "Ana".into(), outbox().0);
+        let (ben_box, mut ben_inbox) = outbox();
+        state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
+        state.join(&code, &pin, 3, "Cat".into(), outbox().0).unwrap();
+        while ben_inbox.try_recv().is_ok() {} // skip "Cat joined"
+
+        state.leave(&code, 1); // the host leaves
+        assert!(matches!(ben_inbox.try_recv(), Ok(ServerMsg::PeerLeft { id: 1 })));
+        assert!(matches!(ben_inbox.try_recv(), Ok(ServerMsg::HostChanged { id: 2 })));
     }
 
     #[test]
