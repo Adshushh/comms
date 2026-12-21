@@ -92,6 +92,24 @@ impl Room {
         true
     }
 
+    /// `name`, or if someone in the room already has it, `name` with the
+    /// first free number after it: ADESH → ADESH2 → ADESH3. The base is cut
+    /// short if needed, so the result still fits in 12 characters.
+    fn unique_name(&self, name: &str) -> String {
+        let taken = |n: &str| self.members.iter().any(|m| m.name == n);
+        if !taken(name) {
+            return name.to_string();
+        }
+        (2..)
+            .map(|n| {
+                let suffix = n.to_string();
+                let base: String = name.chars().take(MAX_NAME_CHARS - suffix.len()).collect();
+                base + &suffix
+            })
+            .find(|candidate| !taken(candidate))
+            .expect("a room has at most 8 people, so a free number always exists")
+    }
+
     /// Replace the PIN with a different random one, and return it.
     fn new_pin(&mut self) -> Pin {
         let pin = loop {
@@ -178,6 +196,7 @@ impl Rooms {
             return Err(ErrorCode::Full);
         }
 
+        let name = room.unique_name(&name);
         let peers = room.members.iter().map(Member::info).collect();
         room.broadcast(
             id,
@@ -188,7 +207,7 @@ impl Rooms {
         );
         room.members.push(Member {
             id,
-            name,
+            name: name.clone(),
             muted: false,
             outbox,
         });
@@ -196,6 +215,7 @@ impl Rooms {
         Ok(ServerMsg::Joined {
             code: code.to_string(),
             id,
+            name,
             host_id: room.host,
             peers,
             ice_servers: ice_servers(),
@@ -469,6 +489,31 @@ mod tests {
             err(state.join(&code, &pin, 9, "B".into(), outbox().0)),
             ErrorCode::Full
         );
+    }
+
+    #[test]
+    fn duplicate_names_get_numbered() {
+        let state = Rooms::default();
+        let (ana_box, mut ana_inbox) = outbox();
+        let (code, pin) = state.create_room(1, "ANA".into(), ana_box);
+        let name_of = |reply: ServerMsg| match reply {
+            ServerMsg::Joined { name, .. } => name,
+            other => panic!("wrong reply: {other:?}"),
+        };
+        let join = |id, name: &str| state.join(&code, &pin, id, name.into(), outbox().0);
+
+        assert_eq!(name_of(join(2, "ANA").unwrap()), "ANA2");
+        assert_eq!(name_of(join(3, "ANA").unwrap()), "ANA3");
+        assert_eq!(name_of(join(4, "BEN").unwrap()), "BEN"); // free names stay as they are
+        // Long names are cut so the number still fits in 12 characters.
+        assert_eq!(name_of(join(5, "ABCDEFGHIJKL").unwrap()), "ABCDEFGHIJKL");
+        assert_eq!(name_of(join(6, "ABCDEFGHIJKL").unwrap()), "ABCDEFGHIJK2");
+
+        // Everyone else is told the numbered name too.
+        assert!(matches!(
+            ana_inbox.try_recv(),
+            Ok(ServerMsg::PeerJoined { name, .. }) if name == "ANA2"
+        ));
     }
 
     #[test]

@@ -107,6 +107,7 @@ export default function App() {
       case 'joined':
         inRoom.current = true
         setScheme('dark')
+        setMyName(msg.name) // may have a number added if someone has the same name
         setRoom({
           code: msg.code,
           myId: msg.id,

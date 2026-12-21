@@ -35,6 +35,8 @@ export type ServerMsg =
       type: 'joined'
       code: string
       id: PeerId
+      /** Your username as the room shows it (e.g. ADESH2 if ADESH was taken). */
+      name: string
       hostId: PeerId
       peers: PeerInfo[]
       iceServers: IceServer[]
