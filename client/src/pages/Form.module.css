@@ -28,7 +28,6 @@
   border-radius: 10px;
   background: transparent;
   color: var(--fg);
-  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: 1.5rem;
   letter-spacing: 0.4em;
   text-indent: 0.4em; /* balances the letter-spacing so text stays centred */
@@ -37,16 +36,12 @@
   transition: border-color 150ms ease;
 }
 
-/* The name box: normal text, not the spaced-out code style. */
+/* The username box: up to 24 characters, so smaller and less spaced out
+   than the 5-letter code and 4-digit PIN. */
 .input.text {
-  font-family: var(--font-body);
-  font-size: 1.25rem;
-  letter-spacing: normal;
-  text-indent: 0;
-}
-
-.input.text::placeholder {
-  letter-spacing: 0.3em;
+  font-size: 1.15rem;
+  letter-spacing: 0.15em;
+  text-indent: 0.15em;
 }
 
 .input::placeholder {
@@ -63,7 +58,6 @@
   border-radius: 10px;
   background: var(--fg); /* the "swapped" colours: main action */
   color: var(--bg);
-  font-family: var(--font-display);
   font-size: 1.25rem;
   letter-spacing: 0.15em;
   transition: transform 100ms ease;
@@ -79,10 +73,9 @@
 
 .error {
   min-height: 1.4em; /* reserve the space so the layout doesn't jump */
-  margin: 0;
-  font-family: var(--font-body); /* not the display font inherited from the half */
-  letter-spacing: normal;
-  font-size: 0.9rem;
+  margin: 0; /* not the display font inherited from the half */
+  letter-spacing: 0.03em;
+  font-size: 0.85rem;
   text-align: center;
   color: color-mix(in srgb, var(--fg) 65%, transparent);
 }

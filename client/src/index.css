@@ -4,10 +4,10 @@
   --black: #1c1c1c; /* "light black" */
   --white: #ecebe6; /* "dark white" */
 
-  --font-display: 'Archivo Black', system-ui, sans-serif;
-  --font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* One font for the whole app. Everything inherits it from here. */
+  --font: 'Archivo Black', system-ui, sans-serif;
 
-  font-family: var(--font-body);
+  font-family: var(--font);
   color: var(--white);
   background: var(--black);
   -webkit-font-smoothing: antialiased;
@@ -45,7 +45,9 @@ body,
   height: 100%;
 }
 
-button {
+/* Form controls don't inherit the page font by default; make them. */
+button,
+input {
   font: inherit;
   color: inherit;
   border: none;
