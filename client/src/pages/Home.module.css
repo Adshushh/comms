@@ -1,0 +1,55 @@
+/* A ".module.css" file: Vite renames these classes so they can't clash with
+   any other file's classes. In the component you use them as styles.half. */
+
+.home {
+  display: flex;
+  /* dvh = "dynamic viewport height": on phones it accounts for the browser's
+     address bar sliding in and out, unlike plain vh. */
+  height: 100dvh;
+}
+
+.half {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: clamp(2.5rem, 8vw, 6rem); /* scales with screen width, within limits */
+  letter-spacing: 0.1em;
+  transition: flex-grow 250ms ease;
+}
+
+.create {
+  background: var(--white);
+  color: var(--black);
+}
+
+.join {
+  background: var(--black);
+  color: var(--white);
+}
+
+/* Mouse users: the half you point at grows a little. */
+@media (hover: hover) {
+  .half:hover {
+    flex-grow: 1.15;
+  }
+}
+
+/* Keyboard users: a clear ring in the opposite colour shows which half is focused. */
+.create:focus-visible {
+  outline: 3px solid var(--black);
+  outline-offset: -12px;
+}
+
+.join:focus-visible {
+  outline: 3px solid var(--white);
+  outline-offset: -12px;
+}
+
+/* Phones (narrow screens): stack the halves top and bottom. */
+@media (max-width: 640px) {
+  .home {
+    flex-direction: column;
+  }
+}
