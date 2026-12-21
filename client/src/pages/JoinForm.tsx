@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { MAX_NAME_LENGTH, loadName } from '../lib/name'
+import { MAX_NAME_LENGTH, cleanName, loadName } from '../lib/name'
 import styles from './Form.module.css'
 
 /** Room codes use A-Z without I and O (they look like 1 and 0). */
@@ -17,7 +17,7 @@ type Props = {
   onClose: () => void
 }
 
-/** The open JOIN panel: room code, PIN, your name and a GO button. */
+/** The open JOIN panel: room code, PIN, your username and a GO button. */
 export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }: Props) {
   // useState = a value React remembers between renders; changing it
   // (setCode) re-draws the component with the new value.
@@ -86,13 +86,14 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose }:
         className={`${styles.input} ${styles.text}`}
         value={name}
         onChange={(e) => {
-          setName(e.target.value)
+          setName(cleanName(e.target.value)) // uppercase, A-Z and 0-9 only
           onEdit()
         }}
-        placeholder="NAME"
-        aria-label="Your name (optional)"
+        placeholder="USERNAME"
+        aria-label="Username (optional)"
         maxLength={MAX_NAME_LENGTH}
         autoComplete="nickname"
+        autoCapitalize="characters"
         spellCheck={false}
       />
 

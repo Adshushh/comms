@@ -17,7 +17,7 @@ type Props = {
 export default function RoomPage({ room, myName, scheme, onLeave }: Props) {
   const iAmHost = room.myId === room.hostId
   const people = [
-    { id: room.myId, name: `${myName} (you)` },
+    { id: room.myId, name: `${myName} (YOU)` },
     ...room.peers.map((p) => ({ id: p.id, name: p.name })),
   ]
 

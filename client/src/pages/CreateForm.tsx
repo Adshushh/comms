@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
-import { MAX_NAME_LENGTH, loadName } from '../lib/name'
+import { MAX_NAME_LENGTH, cleanName, loadName } from '../lib/name'
 import styles from './Form.module.css'
 
 type Props = {
@@ -11,7 +11,7 @@ type Props = {
   onClose: () => void
 }
 
-/** The open CREATE panel: your name and a GO button that makes the room. */
+/** The open CREATE panel: your username and a GO button that makes the room. */
 export default function CreateForm({ busy, serverError, onEdit, onCreate, onClose }: Props) {
   // Start with the name used last time (empty on a first visit).
   const [name, setName] = useState(loadName)
@@ -31,14 +31,15 @@ export default function CreateForm({ busy, serverError, onEdit, onCreate, onClos
         className={`${styles.input} ${styles.text}`}
         value={name}
         onChange={(e) => {
-          setName(e.target.value)
+          setName(cleanName(e.target.value)) // uppercase, A-Z and 0-9 only
           onEdit()
         }}
-        placeholder="NAME"
-        aria-label="Your name (optional)"
+        placeholder="USERNAME"
+        aria-label="Username (optional)"
         maxLength={MAX_NAME_LENGTH}
         autoFocus
         autoComplete="nickname"
+        autoCapitalize="characters"
         spellCheck={false}
       />
 
