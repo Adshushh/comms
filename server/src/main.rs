@@ -25,10 +25,15 @@ async fn main() {
     // A Router maps URL paths to handler functions (like Flask routes).
     let app = Router::new().route("/ws", get(ws_handler));
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], 8080));
+    // Port comes from the PORT env var, defaulting to 8080.
+    let port: u16 = std::env::var("PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(8080);
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = tokio::net::TcpListener::bind(addr)
         .await
-        .expect("failed to bind port 8080");
+        .unwrap_or_else(|e| panic!("failed to bind {addr}: {e}"));
     tracing::info!("listening on ws://{addr}/ws");
 
     axum::serve(listener, app).await.expect("server error");
