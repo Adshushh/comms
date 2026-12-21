@@ -37,7 +37,7 @@ export default function App() {
       case 'created':
         inRoom.current = true
         setScheme('light')
-        setRoom({ code: msg.code, myId: msg.id, hostId: msg.id, pin: msg.pin, peers: [], myMuted: false })
+        setRoom({ code: msg.code, myId: msg.id, hostId: msg.id, pin: msg.pin, peers: [], myMuted: false, locked: false })
         setBusy(false)
         break
       case 'joined':
@@ -50,6 +50,7 @@ export default function App() {
           pin: null,
           peers: msg.peers,
           myMuted: false,
+          locked: false, // you can only join an unlocked room
         })
         setBusy(false)
         break

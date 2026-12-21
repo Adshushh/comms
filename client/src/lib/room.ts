@@ -9,8 +9,10 @@ export type Room = {
   pin: string | null
   /** Everyone else in the room, oldest first. */
   peers: PeerInfo[]
-  /** Whether I've muted myself. */
+  /** Whether I'm muted (by me, or by the host). */
   myMuted: boolean
+  /** Whether the host has locked the room to newcomers. */
+  locked: boolean
 }
 
 /**
@@ -33,6 +35,10 @@ export function updateRoom(room: Room, msg: ServerMsg): Room {
       return { ...room, hostId: msg.id }
     case 'pin-reset':
       return { ...room, pin: msg.pin }
+    case 'force-muted':
+      return { ...room, myMuted: true }
+    case 'room-locked':
+      return { ...room, locked: msg.locked }
     default:
       return room // messages that don't change the room
   }

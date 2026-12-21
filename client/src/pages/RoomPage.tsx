@@ -45,7 +45,8 @@ export default function RoomPage({
           <span>{room.code}</span>
           {room.pin && <span className={styles.pin}>PIN {room.pin}</span>}
         </div>
-        <InviteButton code={room.code} pin={room.pin} />
+        {/* Host only: only the host knows the PIN, so only their link works. */}
+        {room.pin ? <InviteButton code={room.code} pin={room.pin} /> : <span />}
       </header>
 
       <ul className={styles.names}>
@@ -85,12 +86,12 @@ function Name(props: { person: Person; isHost: boolean; speaking: boolean }) {
   )
 }
 
-/** Copies the invite link. The host's link includes the PIN after the "#". */
-function InviteButton({ code, pin }: { code: string; pin: string | null }) {
+/** Copies the invite link, with the PIN after the "#" (never sent to the server). */
+function InviteButton({ code, pin }: { code: string; pin: string }) {
   const [copied, setCopied] = useState(false)
 
   async function copy() {
-    const link = `${location.origin}/${code}${pin ? `#${pin}` : ''}`
+    const link = `${location.origin}/${code}#${pin}`
     await navigator.clipboard.writeText(link)
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)

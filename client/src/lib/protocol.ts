@@ -7,7 +7,14 @@ export type PeerInfo = { id: PeerId; name: string; muted: boolean }
 
 export type IceServer = { urls: string[]; username?: string; credential?: string }
 
-export type ErrorCode = 'NOT_FOUND' | 'BAD_PIN' | 'LOCKED' | 'FULL' | 'RATE_LIMITED' | 'BAD_REQUEST'
+export type ErrorCode =
+  | 'NOT_FOUND'
+  | 'BAD_PIN'
+  | 'LOCKED'
+  | 'LOCKED_ROOM'
+  | 'FULL'
+  | 'RATE_LIMITED'
+  | 'BAD_REQUEST'
 
 /** Browser → server. */
 export type ClientMsg =
@@ -15,8 +22,10 @@ export type ClientMsg =
   | { type: 'join'; code: string; pin: string; name: string }
   | { type: 'signal'; to: PeerId; data: unknown }
   | { type: 'mute'; muted: boolean }
-  | { type: 'kick'; id: PeerId }
+  | { type: 'kick'; id: PeerId } // host only; also makes a new PIN
+  | { type: 'force-mute'; id: PeerId } // host only
   | { type: 'reset-pin' }
+  | { type: 'lock'; locked: boolean } // host only
   | { type: 'leave' }
 
 /** Server → browser. The `type` field tells TypeScript which shape it is. */
@@ -38,12 +47,15 @@ export type ServerMsg =
   | { type: 'host-changed'; id: PeerId }
   | { type: 'pin-reset'; pin: string }
   | { type: 'kicked' }
+  | { type: 'force-muted' } // the host muted you
+  | { type: 'room-locked'; locked: boolean }
 
 /** What to show the user for each error code. */
 export const ERROR_TEXT: Record<ErrorCode, string> = {
   NOT_FOUND: 'Room not found',
   BAD_PIN: 'Wrong PIN',
   LOCKED: 'Too many wrong PINs. Try again in 5 minutes',
+  LOCKED_ROOM: 'Room is locked',
   FULL: 'Room is full (8 max)',
   RATE_LIMITED: 'Too many tries. Wait a minute',
   BAD_REQUEST: 'Something went wrong. Try again',
