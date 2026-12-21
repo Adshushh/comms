@@ -12,6 +12,7 @@ export type ErrorCode =
   | 'BAD_PIN'
   | 'LOCKED'
   | 'LOCKED_ROOM'
+  | 'NAME_TAKEN'
   | 'FULL'
   | 'RATE_LIMITED'
   | 'BAD_REQUEST'
@@ -35,8 +36,6 @@ export type ServerMsg =
       type: 'joined'
       code: string
       id: PeerId
-      /** Your username as the room shows it (e.g. ADESH2 if ADESH was taken). */
-      name: string
       hostId: PeerId
       peers: PeerInfo[]
       iceServers: IceServer[]
@@ -58,6 +57,7 @@ export const ERROR_TEXT: Record<ErrorCode, string> = {
   BAD_PIN: 'Wrong PIN',
   LOCKED: 'Too many wrong PINs. Try again in 5 minutes',
   LOCKED_ROOM: 'Room is locked',
+  NAME_TAKEN: 'Someone in this room already has that username',
   FULL: 'Room is full (8 max)',
   RATE_LIMITED: 'Too many tries. Wait a minute',
   BAD_REQUEST: 'Something went wrong. Try again',

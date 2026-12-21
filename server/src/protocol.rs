@@ -88,8 +88,6 @@ pub enum ServerMsg {
     Joined {
         code: String,
         id: PeerId,
-        /// Your username as the room shows it (numbered if it was taken).
-        name: String,
         host_id: PeerId,
         peers: Vec<PeerInfo>,
         ice_servers: Vec<IceServer>,
@@ -154,6 +152,8 @@ pub enum ErrorCode {
     Locked,
     /// The host locked the room: nobody new can join.
     LockedRoom,
+    /// Someone in the room already has this username.
+    NameTaken,
     Full,
     RateLimited,
     BadRequest,
@@ -201,7 +201,6 @@ mod tests {
         let msg = ServerMsg::Joined {
             code: "KXMRP".into(),
             id: 2,
-            name: "BEN".into(),
             host_id: 1,
             peers: vec![PeerInfo {
                 id: 1,
@@ -220,7 +219,6 @@ mod tests {
                 "type": "joined",
                 "code": "KXMRP",
                 "id": 2,
-                "name": "BEN",
                 "hostId": 1,
                 "peers": [{"id": 1, "name": "Ana", "muted": false}],
                 "iceServers": [{"urls": ["stun:stun.example.com:3478"]}]

@@ -252,16 +252,12 @@ test("host can lock the room so nobody new joins", async (t) => {
   assert.equal(dan.reply.type, "joined");
 });
 
-test("a taken username gets a number", async (t) => {
+test("a username already in the room is refused", async (t) => {
   const url = await startServer(t);
   const host = await createRoom(t, url); // named ANA
   const second = await joinRoom(t, url, host.code, host.pin, "ana");
-  assert.equal(second.reply.name, "ANA2");
-  assert.deepEqual(await host.client.next(), {
-    type: "peer-joined",
-    id: second.reply.id,
-    name: "ANA2",
-  });
+  assert.deepEqual(second.reply, { type: "error", error: "NAME_TAKEN" });
+  await host.client.expectSilence(); // nobody joined
 });
 
 test("rooms hold at most 8 people", async (t) => {
