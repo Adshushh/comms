@@ -10,8 +10,8 @@ mod security;
 
 use axum::{
     Router,
-    extract::{ConnectInfo, State},
     extract::ws::{Message, WebSocket, WebSocketUpgrade},
+    extract::{ConnectInfo, State},
     response::Response,
     routing::get,
 };
@@ -55,9 +55,7 @@ async fn main() {
 
     // A Router maps URL paths to handler functions (like Flask routes).
     // `.with_state` makes `app` available to every handler.
-    let router = Router::new()
-        .route("/ws", get(ws_handler))
-        .with_state(app);
+    let router = Router::new().route("/ws", get(ws_handler)).with_state(app);
 
     // Port comes from the PORT env var, defaulting to 8080.
     let port: u16 = std::env::var("PORT")
@@ -88,11 +86,20 @@ async fn ws_handler(
     let ip = addr.ip();
     // `move |socket| ...` is a closure (like a Python lambda) that takes
     // ownership of `app` and `ip` so the new task can keep using them.
-    ws.on_upgrade(move |socket| handle_socket(socket, app, ip))
+    // Refuse oversized messages: SDP offers are a few KB, so 64 KB is plenty.
+    ws.max_message_size(MAX_MESSAGE_BYTES)
+        .max_frame_size(MAX_MESSAGE_BYTES)
+        .on_upgrade(move |socket| handle_socket(socket, app, ip))
 }
 
 /// How many messages can wait in one connection's outbox.
 const OUTBOX_SIZE: usize = 64;
+const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+/// Heartbeat: ping every 15s; drop the connection after 40s of silence.
+/// Browsers reply to pings with pongs automatically, so a live client is
+/// never silent for long.
+const PING_EVERY: Duration = Duration::from_secs(15);
+const SILENCE_LIMIT: Duration = Duration::from_secs(40);
 
 /// What we know about one connection.
 struct Conn {
@@ -113,8 +120,17 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr) {
     // `outbox` is the sending end (given to rooms), `inbox` the receiving end
     // (only this task reads it).
     let (outbox, mut inbox) = mpsc::channel::<ServerMsg>(OUTBOX_SIZE);
-    let mut conn = Conn { id: app.rooms.new_peer_id(), ip, room: None, outbox };
+    let mut conn = Conn {
+        id: app.rooms.new_peer_id(),
+        ip,
+        room: None,
+        outbox,
+    };
     tracing::info!(id = conn.id, "client connected");
+
+    let mut last_heard = Instant::now();
+    let mut ping_timer =
+        tokio::time::interval_at(tokio::time::Instant::now() + PING_EVERY, PING_EVERY);
 
     loop {
         // Wait for whichever happens first: a message from the browser, or a
@@ -123,6 +139,7 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr) {
             incoming = socket.recv() => {
                 // `None` or an error means the client is gone.
                 let Some(Ok(msg)) = incoming else { break };
+                last_heard = Instant::now(); // any message, pongs included
                 match msg {
                     Message::Text(text) => {
                         if let Some(reply) = handle_text(&app, &mut conn, &text)
@@ -134,6 +151,15 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr) {
                     Message::Close(_) => break,
                     // Ping/Pong are answered automatically; binary is ignored.
                     _ => {}
+                }
+            }
+            _ = ping_timer.tick() => {
+                if last_heard.elapsed() > SILENCE_LIMIT {
+                    tracing::info!(id = conn.id, "no heartbeat, dropping");
+                    break;
+                }
+                if socket.send(Message::Ping(Default::default())).await.is_err() {
+                    break;
                 }
             }
             Some(msg) = inbox.recv() => {
@@ -176,10 +202,16 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             if let Err(e) = app.guard.allow_attempt(conn.ip, Instant::now()) {
                 return error(e);
             }
-            let (code, pin) = app.rooms.create_room(conn.id, clean_name(&name), conn.outbox.clone());
+            let (code, pin) =
+                app.rooms
+                    .create_room(conn.id, clean_name(&name), conn.outbox.clone());
             tracing::info!(id = conn.id, %code, "room created");
             conn.room = Some(code.clone());
-            Some(ServerMsg::Created { code, pin, id: conn.id })
+            Some(ServerMsg::Created {
+                code,
+                pin,
+                id: conn.id,
+            })
         }
 
         ClientMsg::Join { code, pin, name } => {
@@ -201,7 +233,10 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             if let Err(e) = checks {
                 return error(e);
             }
-            match app.rooms.join(&code, &pin, conn.id, clean_name(&name), conn.outbox.clone()) {
+            match app
+                .rooms
+                .join(&code, &pin, conn.id, clean_name(&name), conn.outbox.clone())
+            {
                 Ok(reply) => {
                     tracing::info!(id = conn.id, %code, "joined room");
                     conn.room = Some(code);
