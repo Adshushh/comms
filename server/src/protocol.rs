@@ -1,0 +1,189 @@
+//! The JSON messages that travel over the WebSocket.
+//!
+//! `serde` generates the JSON <-> Rust conversion from these type definitions,
+//! so the protocol is described in exactly one place. The attributes control
+//! the JSON shape:
+//!   - `tag = "type"` puts the variant name in a `"type"` field:
+//!     `{"type":"join", ...}` (an "internally tagged" enum).
+//!   - `rename_all = "kebab-case"` maps `ResetPin` -> `"reset-pin"`.
+//!   - `rename_all_fields = "camelCase"` maps `host_id` -> `"hostId"`.
+
+// Most server messages aren't sent yet; they will be once room logic lands.
+#![allow(dead_code)]
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::fmt;
+
+/// Each connection gets a numeric id, unique for the server's lifetime.
+pub type PeerId = u64;
+
+/// A room PIN. Wrapped in its own type (a "newtype") so its `Debug` output is
+/// redacted: logging a whole message can never leak a PIN by accident.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)] // in JSON it's just the plain string
+pub struct Pin(pub String);
+
+impl fmt::Debug for Pin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Pin(****)")
+    }
+}
+
+/// Messages the browser sends to the server.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum ClientMsg {
+    Create {
+        #[serde(default)]
+        name: String,
+    },
+    Join {
+        code: String,
+        pin: Pin,
+        #[serde(default)]
+        name: String,
+    },
+    /// WebRTC setup data (`{sdp}` or `{candidate}`) for one other peer.
+    /// The server never looks inside `data`; it only relays it.
+    Signal { to: PeerId, data: Value },
+    Mute { muted: bool },
+    Kick { id: PeerId },
+    ResetPin,
+    Leave,
+}
+
+/// Messages the server sends to the browser.
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum ServerMsg {
+    Created {
+        code: String,
+        pin: Pin,
+        id: PeerId,
+    },
+    Joined {
+        code: String,
+        id: PeerId,
+        host_id: PeerId,
+        peers: Vec<PeerInfo>,
+        ice_servers: Vec<IceServer>,
+    },
+    Error { error: ErrorCode },
+    PeerJoined { id: PeerId, name: String },
+    PeerLeft { id: PeerId },
+    PeerMuted { id: PeerId, muted: bool },
+    Signal { from: PeerId, data: Value },
+    HostChanged { id: PeerId },
+    PinReset { pin: Pin },
+    Kicked,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PeerInfo {
+    pub id: PeerId,
+    pub name: String,
+    pub muted: bool,
+}
+
+/// Same shape as the browser's `RTCIceServer`, so the client can pass it
+/// straight to `new RTCPeerConnection({ iceServers })`.
+#[derive(Debug, Clone, Serialize)]
+pub struct IceServer {
+    pub urls: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credential: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ErrorCode {
+    NotFound,
+    BadPin,
+    Locked,
+    Full,
+    RateLimited,
+    BadRequest,
+}
+
+// `cargo test` compiles and runs this module; normal builds skip it.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parses_join() {
+        let msg: ClientMsg =
+            serde_json::from_str(r#"{"type":"join","code":"KXMRP","pin":"4821","name":"Ana"}"#)
+                .unwrap();
+        match msg {
+            ClientMsg::Join { code, pin, name } => {
+                assert_eq!(code, "KXMRP");
+                assert_eq!(pin, Pin("4821".into()));
+                assert_eq!(name, "Ana");
+            }
+            other => panic!("wrong variant: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_kebab_case_type_and_missing_name() {
+        let msg: ClientMsg = serde_json::from_str(r#"{"type":"reset-pin"}"#).unwrap();
+        assert!(matches!(msg, ClientMsg::ResetPin));
+
+        let msg: ClientMsg = serde_json::from_str(r#"{"type":"create"}"#).unwrap();
+        assert!(matches!(msg, ClientMsg::Create { name } if name.is_empty()));
+    }
+
+    #[test]
+    fn rejects_unknown_or_malformed() {
+        assert!(serde_json::from_str::<ClientMsg>(r#"{"type":"explode"}"#).is_err());
+        assert!(serde_json::from_str::<ClientMsg>(r#"{"type":"join","code":"KXMRP"}"#).is_err());
+        assert!(serde_json::from_str::<ClientMsg>("not json").is_err());
+    }
+
+    #[test]
+    fn serializes_joined_with_camel_case() {
+        let msg = ServerMsg::Joined {
+            code: "KXMRP".into(),
+            id: 2,
+            host_id: 1,
+            peers: vec![PeerInfo { id: 1, name: "Ana".into(), muted: false }],
+            ice_servers: vec![IceServer {
+                urls: vec!["stun:stun.example.com:3478".into()],
+                username: None,
+                credential: None,
+            }],
+        };
+        assert_eq!(
+            serde_json::to_value(&msg).unwrap(),
+            json!({
+                "type": "joined",
+                "code": "KXMRP",
+                "id": 2,
+                "hostId": 1,
+                "peers": [{"id": 1, "name": "Ana", "muted": false}],
+                "iceServers": [{"urls": ["stun:stun.example.com:3478"]}]
+            })
+        );
+    }
+
+    #[test]
+    fn serializes_error_code() {
+        let msg = ServerMsg::Error { error: ErrorCode::BadPin };
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"type":"error","error":"BAD_PIN"}"#
+        );
+    }
+
+    #[test]
+    fn debug_output_hides_pin() {
+        let msg = ClientMsg::Join { code: "KXMRP".into(), pin: Pin("4821".into()), name: "".into() };
+        let printed = format!("{msg:?}");
+        assert!(!printed.contains("4821"), "PIN leaked: {printed}");
+    }
+}

@@ -1,7 +1,10 @@
 //! Comms signaling server.
 //!
-//! Step 1a: a minimal WebSocket echo server. It accepts connections on
-//! `/ws` and sends every text message straight back. Room logic comes next.
+//! Step 1b: accepts WebSocket connections on `/ws` and parses each message
+//! as a protocol message. Invalid messages get a `BAD_REQUEST` error back.
+//! Room logic comes next.
+
+mod protocol;
 
 use axum::{
     Router,
@@ -9,6 +12,7 @@ use axum::{
     response::Response,
     routing::get,
 };
+use protocol::{ClientMsg, ErrorCode, ServerMsg};
 use std::net::SocketAddr;
 
 // `#[tokio::main]` turns `main` into an async function by starting the tokio
@@ -55,8 +59,20 @@ async fn handle_socket(mut socket: WebSocket) {
 
         match msg {
             Message::Text(text) => {
-                if socket.send(Message::Text(text)).await.is_err() {
-                    break; // client went away mid-send
+                // `from_str` returns a `Result`: `Ok(value)` or `Err(error)`.
+                // Rust has no exceptions; errors are ordinary return values.
+                match serde_json::from_str::<ClientMsg>(&text) {
+                    Ok(parsed) => {
+                        // Safe to log: `Pin`'s Debug output is redacted.
+                        tracing::info!("got {parsed:?}");
+                    }
+                    Err(e) => {
+                        tracing::debug!("bad message: {e}");
+                        let reply = ServerMsg::Error { error: ErrorCode::BadRequest };
+                        if send(&mut socket, &reply).await.is_err() {
+                            break; // client went away mid-send
+                        }
+                    }
                 }
             }
             Message::Close(_) => break,
@@ -66,4 +82,10 @@ async fn handle_socket(mut socket: WebSocket) {
     }
 
     tracing::info!("client disconnected");
+}
+
+/// Serialize a server message to JSON and send it as a text frame.
+async fn send(socket: &mut WebSocket, msg: &ServerMsg) -> Result<(), axum::Error> {
+    let json = serde_json::to_string(msg).expect("ServerMsg always serializes");
+    socket.send(Message::Text(json.into())).await
 }
