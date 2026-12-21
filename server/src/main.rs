@@ -289,6 +289,16 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             }
         }
 
+        ClientMsg::ForceMute { id } => {
+            let Some(code) = &conn.room else {
+                return error(ErrorCode::BadRequest);
+            };
+            match app.rooms.force_mute(code, conn.id, id) {
+                Ok(()) => None,
+                Err(e) => error(e),
+            }
+        }
+
         ClientMsg::ResetPin => {
             let Some(code) = &conn.room else {
                 return error(ErrorCode::BadRequest);

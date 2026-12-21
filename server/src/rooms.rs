@@ -251,6 +251,29 @@ impl Rooms {
         Ok(room.new_pin())
     }
 
+    /// Host only: mute `target` for everyone. The target is told (so their
+    /// browser stops sending audio); everyone else sees them as muted. Only
+    /// the target can unmute, with a normal `mute` message.
+    pub fn force_mute(&self, code: &str, by: PeerId, target: PeerId) -> Result<(), ErrorCode> {
+        let mut rooms = self.rooms.lock().unwrap();
+        let room = rooms.get_mut(code).ok_or(ErrorCode::NotFound)?;
+        if room.host != by || target == by {
+            return Err(ErrorCode::BadRequest);
+        }
+        let member = room.members.iter_mut().find(|m| m.id == target);
+        let member = member.ok_or(ErrorCode::BadRequest)?;
+        member.muted = true;
+        member.send(ServerMsg::ForceMuted);
+        room.broadcast(
+            target,
+            &ServerMsg::PeerMuted {
+                id: target,
+                muted: true,
+            },
+        );
+        Ok(())
+    }
+
     /// Host only: give the room a new PIN. People already inside stay;
     /// only new joiners need the new PIN.
     pub fn reset_pin(&self, code: &str, by: PeerId) -> Result<Pin, ErrorCode> {
@@ -518,6 +541,42 @@ mod tests {
         let rejoin = |p| state.join(&code, p, 3, "Ben".into(), outbox().0);
         assert_eq!(rejoin(&pin).unwrap_err(), ErrorCode::BadPin);
         assert!(rejoin(&new_pin).is_ok());
+    }
+
+    #[test]
+    fn host_can_mute_others_for_everyone() {
+        let state = Rooms::default();
+        let (ana_box, mut ana_inbox) = outbox();
+        let (code, pin) = state.create_room(1, "Ana".into(), ana_box);
+        let (ben_box, mut ben_inbox) = outbox();
+        state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
+        let (cat_box, mut cat_inbox) = outbox();
+        state.join(&code, &pin, 3, "Cat".into(), cat_box).unwrap();
+        while ana_inbox.try_recv().is_ok() {}
+        while ben_inbox.try_recv().is_ok() {}
+
+        // Not the host, or muting yourself this way: refused.
+        assert_eq!(state.force_mute(&code, 2, 3), Err(ErrorCode::BadRequest));
+        assert_eq!(state.force_mute(&code, 1, 1), Err(ErrorCode::BadRequest));
+
+        assert_eq!(state.force_mute(&code, 1, 3), Ok(()));
+        assert!(matches!(cat_inbox.try_recv(), Ok(ServerMsg::ForceMuted)));
+        for inbox in [&mut ana_inbox, &mut ben_inbox] {
+            assert!(matches!(
+                inbox.try_recv(),
+                Ok(ServerMsg::PeerMuted { id: 3, muted: true })
+            ));
+        }
+
+        // Cat unmutes herself the normal way.
+        state.set_muted(&code, 3, false);
+        assert!(matches!(
+            ana_inbox.try_recv(),
+            Ok(ServerMsg::PeerMuted {
+                id: 3,
+                muted: false
+            })
+        ));
     }
 
     #[test]

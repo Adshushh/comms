@@ -57,6 +57,10 @@ pub enum ClientMsg {
     Kick {
         id: PeerId,
     },
+    /// Host only: mute someone for the whole room. Only they can unmute.
+    ForceMute {
+        id: PeerId,
+    },
     ResetPin,
     Leave,
 }
@@ -107,6 +111,8 @@ pub enum ServerMsg {
         pin: Pin,
     },
     Kicked,
+    /// Sent to someone the host muted, so their browser turns the mic off.
+    ForceMuted,
 }
 
 #[derive(Debug, Clone, Serialize)]

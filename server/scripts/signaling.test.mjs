@@ -205,6 +205,30 @@ test("host can kick and reset the PIN; others can't", async (t) => {
   assert.equal(fresh.reply.type, "joined");
 });
 
+test("host can mute someone for everyone; only they can unmute", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  const ben = await joinRoom(t, url, host.code, host.pin, "Ben");
+  const cat = await joinRoom(t, url, host.code, host.pin, "Cat");
+  await host.client.next();
+  await host.client.next();
+  await ben.client.next();
+
+  ben.client.send({ type: "force-mute", id: cat.reply.id });
+  assert.deepEqual(await ben.client.next(), { type: "error", error: "BAD_REQUEST" });
+
+  host.client.send({ type: "force-mute", id: cat.reply.id });
+  assert.deepEqual(await cat.client.next(), { type: "force-muted" });
+  const muted = { type: "peer-muted", id: cat.reply.id, muted: true };
+  assert.deepEqual(await ben.client.next(), muted);
+  assert.deepEqual(await host.client.next(), muted);
+
+  cat.client.send({ type: "mute", muted: false });
+  const unmuted = { type: "peer-muted", id: cat.reply.id, muted: false };
+  assert.deepEqual(await ben.client.next(), unmuted);
+  assert.deepEqual(await host.client.next(), unmuted);
+});
+
 test("rooms hold at most 8 people", async (t) => {
   const url = await startServer(t);
   const host = await createRoom(t, url);
