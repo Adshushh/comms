@@ -32,6 +32,33 @@
   color: var(--fg);
 }
 
+/* Scrollbars: a thin rounded line in faded text colour, no track, no arrows.
+   Chrome, Edge and Safari take these "-webkit-" rules, which allow the most
+   control. (If Chrome also sees the standard scrollbar-color it uses that
+   instead, and on Linux that draws arrow buttons, hence the split.) */
+.light ::-webkit-scrollbar,
+.dark ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.light ::-webkit-scrollbar-track,
+.dark ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* No up/down arrow buttons at the ends. */
+.light ::-webkit-scrollbar-button,
+.dark ::-webkit-scrollbar-button {
+  display: none;
+}
+
+.light ::-webkit-scrollbar-thumb,
+.dark ::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--fg) 30%, transparent);
+}
+
 *,
 *::before,
 *::after {
@@ -54,4 +81,14 @@ input {
   background: none;
   padding: 0;
   cursor: pointer;
+}
+
+/* Firefox only understands the standard settings. Inherited, so this covers
+   every scrolling area inside. */
+@supports not selector(::-webkit-scrollbar) {
+  .light,
+  .dark {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--fg) 30%, transparent) transparent;
+  }
 }
