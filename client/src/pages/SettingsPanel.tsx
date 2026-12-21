@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Devices } from '../lib/mic'
 import type { Settings } from '../lib/settings'
 import styles from './SettingsPanel.module.css'
@@ -87,30 +87,91 @@ export default function SettingsPanel(props: Props) {
   )
 }
 
+/**
+ * A dropdown for mics and speakers. Built by hand (a button and a list)
+ * because the browser's own <select> can't be styled to match the app.
+ */
 function DevicePicker(props: {
   devices: MediaDeviceInfo[]
   value: string
   disabled: boolean
   onChange: (id: string) => void
 }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+
+  // The browser lists its own "default" entry too; our DEFAULT already covers it.
+  const options = [
+    { id: '', label: 'DEFAULT' },
+    ...props.devices
+      .filter((d) => d.deviceId !== 'default')
+      .map((d) => ({ id: d.deviceId, label: tidyLabel(d.label) })),
+  ]
+  // A saved device that's unplugged now shows as DEFAULT.
+  const current = options.find((o) => o.id === props.value) ?? options[0]
+
+  // Tapping anywhere outside closes it.
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [open])
+
+  function pick(id: string) {
+    props.onChange(id)
+    setOpen(false)
+  }
+
   return (
-    <select
-      className={styles.select}
-      value={props.value}
-      disabled={props.disabled}
-      onChange={(e) => props.onChange(e.target.value)}
+    <div
+      ref={box}
+      className={styles.picker}
+      onKeyDown={(e) => {
+        // Escape closes just the list, not the whole settings menu.
+        if (e.key === 'Escape' && open) {
+          e.stopPropagation()
+          setOpen(false)
+        }
+      }}
     >
-      <option value="">DEFAULT</option>
-      {props.devices
-        // The browser lists its own "default" entry too; ours already covers it.
-        .filter((d) => d.deviceId !== 'default')
-        .map((d) => (
-          <option key={d.deviceId} value={d.deviceId}>
-            {d.label.toUpperCase()}
-          </option>
-        ))}
-    </select>
+      <button
+        className={`${styles.pickerButton} ${open ? styles.pickerOpen : ''}`}
+        onClick={() => setOpen(!open)}
+        disabled={props.disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        <span className={styles.pickerText}>{current.label}</span>
+        <svg className={styles.chevron} viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <ul className={styles.list} role="listbox">
+          {options.map((o) => (
+            <li key={o.id}>
+              <button
+                role="option"
+                aria-selected={o.id === current.id}
+                className={o.id === current.id ? styles.chosen : ''}
+                onClick={() => pick(o.id)}
+              >
+                {o.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
+}
+
+/** "Built-in Audio Analog Stereo (046d:0825)" → "BUILT-IN AUDIO ANALOG STEREO". */
+function tidyLabel(label: string): string {
+  return label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '').toUpperCase()
 }
 
 /**

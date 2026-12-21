@@ -7,11 +7,55 @@
   flex-direction: column;
   height: 100dvh;
   overflow: hidden;
-  /* Makes the room a "container", so names can size by its width (cqi). */
+}
+
+/* Between the bars: the names, plus the settings column when it's open. */
+.middle {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* Where the names live. A "container", so names size by its width (cqi):
+   when settings opens beside them, they shrink to fit what's left. */
+.stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   container-type: inline-size;
 }
 
-/* The names, stacked, in the space between the bars. */
+/* Settings: a column on the right on wide screens... */
+.side {
+  width: 24rem;
+  flex-shrink: 0;
+  border-left: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
+  overflow-y: auto;
+  animation: slideIn 220ms ease both;
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateX(1.5rem);
+  }
+}
+
+/* ...and over the names on a phone, where there's no room beside them. */
+@media (max-width: 720px) {
+  .side {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    border-left: none;
+    border-top: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
+    background: var(--bg);
+    z-index: 2;
+  }
+}
+
+/* The names, stacked. */
 .names {
   flex: 1;
   min-height: 0;

@@ -1,29 +1,24 @@
-/* The gear menu. Takes the place of the names while open. */
+/* The gear menu, in the column beside the names. */
 .panel {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  width: 100%;
   max-width: 28rem;
   margin: 0 auto;
-  padding: 1.5rem 1.25rem;
+  padding: 2rem 1.75rem 2.5rem;
   display: flex;
   flex-direction: column;
-  gap: 1.75rem;
-  animation: appear 200ms ease both;
 }
 
-@keyframes appear {
-  from {
-    opacity: 0;
-    transform: translateY(-0.5rem);
-  }
-}
-
+/* Each setting, with a thin line between them. */
 .section {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0.85rem;
+  padding: 1.6rem 0;
+  border-top: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+.section:first-child {
+  padding-top: 0;
+  border-top: none;
 }
 
 .label {
@@ -71,23 +66,109 @@
   background: var(--fg);
 }
 
-.select {
-  height: 2.75rem;
-  padding: 0 0.9rem;
-  border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
-  border-radius: 8px;
-  background: var(--bg);
-  color: var(--fg);
-  font: inherit;
-  font-size: 0.7rem;
-  letter-spacing: 0.1em;
-  cursor: pointer;
-}
-
-.select:disabled,
 .row input:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* Mic / speaker dropdown: a button, and a list that opens under it. */
+.picker {
+  position: relative;
+}
+
+.pickerButton {
+  width: 100%;
+  height: 3rem;
+  padding: 0 0.9rem 0 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
+  border-radius: 8px;
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  text-align: left;
+  transition: border-color 150ms ease;
+}
+
+.pickerButton:hover:not(:disabled),
+.pickerOpen {
+  border-color: var(--fg);
+}
+
+.pickerButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Long device names end in "…" instead of wrapping. */
+.pickerText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chevron {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 150ms ease;
+}
+
+.pickerOpen .chevron {
+  transform: rotate(180deg);
+}
+
+.list {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  max-height: 15rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.35rem;
+  list-style: none;
+  border: 1px solid var(--fg);
+  border-radius: 8px;
+  background: var(--bg);
+  animation: drop 120ms ease both;
+}
+
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-0.3rem);
+  }
+}
+
+.list button {
+  width: 100%;
+  padding: 0.85rem 0.75rem;
+  border-radius: 5px;
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.list button:hover {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+
+/* The one in use: swapped colours. */
+.list .chosen,
+.list .chosen:hover {
+  background: var(--fg);
+  color: var(--bg);
 }
 
 /* DARK | LIGHT: the chosen one in swapped colours. */
@@ -111,6 +192,6 @@
 }
 
 .segments button:focus-visible,
-.select:focus-visible {
+.pickerButton:focus-visible {
   outline: none;
 }

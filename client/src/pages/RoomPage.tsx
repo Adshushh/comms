@@ -92,24 +92,26 @@ export default function RoomPage(props: Props) {
         </button>
       </header>
 
-      {/* While the gear menu is open, it takes the place of the names. */}
-      {showSettings ? (
-        props.settingsPanel
-      ) : (
-        <ul className={styles.names}>
-          {people.map((p) => (
-            <Name
-              key={p.id}
-              person={p}
-              isHost={p.id === room.hostId}
-              speaking={speaking.has(p.id)}
-              volume={volumes[p.id] ?? 100}
-              selected={p.id === selected?.id}
-              onSelect={() => setSelectedId(p.id === selectedId ? null : p.id)}
-            />
-          ))}
-        </ul>
-      )}
+      {/* The names, with the gear menu beside them when it's open
+          (on a phone there's no room beside them, so it slides over them). */}
+      <div className={styles.middle}>
+        <div className={styles.stage}>
+          <ul className={styles.names}>
+            {people.map((p) => (
+              <Name
+                key={p.id}
+                person={p}
+                isHost={p.id === room.hostId}
+                speaking={speaking.has(p.id)}
+                volume={volumes[p.id] ?? 100}
+                selected={p.id === selected?.id}
+                onSelect={() => setSelectedId(p.id === selectedId ? null : p.id)}
+              />
+            ))}
+          </ul>
+        </div>
+        {showSettings && <aside className={styles.side}>{props.settingsPanel}</aside>}
+      </div>
 
       <footer className={`${styles.controls} ${selected ? styles.open : ''}`}>
         {selected ? (
