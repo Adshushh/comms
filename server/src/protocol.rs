@@ -82,6 +82,8 @@ pub enum ServerMsg {
         code: String,
         pin: Pin,
         id: PeerId,
+        /// The creator needs these too, to connect to people who join later.
+        ice_servers: Vec<IceServer>,
     },
     Joined {
         code: String,

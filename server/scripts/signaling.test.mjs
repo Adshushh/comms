@@ -68,6 +68,7 @@ async function createRoom(t, url, name = "Ana") {
   c.send({ type: "create", name });
   const created = await c.next();
   assert.equal(created.type, "created");
+  assert.ok(created.iceServers.length > 0, "creator gets ICE servers too");
   return { client: c, code: created.code, pin: created.pin, id: created.id };
 }
 

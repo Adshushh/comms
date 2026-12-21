@@ -16,7 +16,7 @@ use axum::{
     routing::get,
 };
 use protocol::{ClientMsg, ErrorCode, PeerId, ServerMsg};
-use rooms::{Outbox, Rooms, clean_name, normalize_code, valid_pin};
+use rooms::{Outbox, Rooms, clean_name, ice_servers, normalize_code, valid_pin};
 use security::Guard;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -211,6 +211,7 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
                 code,
                 pin,
                 id: conn.id,
+                ice_servers: ice_servers(),
             })
         }
 

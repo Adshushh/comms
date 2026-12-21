@@ -322,7 +322,7 @@ fn pins_match(a: &Pin, b: &Pin) -> bool {
 /// Servers the browser uses to find a network path to other peers.
 /// For now a public STUN server; our own coturn (STUN + TURN, with
 /// short-lived credentials) replaces this when we deploy.
-fn ice_servers() -> Vec<IceServer> {
+pub fn ice_servers() -> Vec<IceServer> {
     vec![IceServer {
         urls: vec!["stun:stun.l.google.com:19302".into()],
         username: None,
