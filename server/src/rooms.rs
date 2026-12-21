@@ -36,7 +36,11 @@ pub struct Member {
 
 impl Member {
     fn info(&self) -> PeerInfo {
-        PeerInfo { id: self.id, name: self.name.clone(), muted: self.muted }
+        PeerInfo {
+            id: self.id,
+            name: self.name.clone(),
+            muted: self.muted,
+        }
     }
 
     /// Queue a message for this member. `try_send` never waits: if their
@@ -116,7 +120,12 @@ impl Rooms {
         let room = Room {
             pin: pin.clone(),
             host: id,
-            members: vec![Member { id, name, muted: false, outbox }],
+            members: vec![Member {
+                id,
+                name,
+                muted: false,
+                outbox,
+            }],
         };
         rooms.insert(code.clone(), room);
         (code, pin)
@@ -147,8 +156,19 @@ impl Rooms {
         }
 
         let peers = room.members.iter().map(Member::info).collect();
-        room.broadcast(id, &ServerMsg::PeerJoined { id, name: name.clone() });
-        room.members.push(Member { id, name, muted: false, outbox });
+        room.broadcast(
+            id,
+            &ServerMsg::PeerJoined {
+                id,
+                name: name.clone(),
+            },
+        );
+        room.members.push(Member {
+            id,
+            name,
+            muted: false,
+            outbox,
+        });
 
         Ok(ServerMsg::Joined {
             code: code.to_string(),
@@ -189,7 +209,9 @@ impl Rooms {
     /// Record that `id` muted or unmuted, and tell everyone else.
     pub fn set_muted(&self, code: &str, id: PeerId, muted: bool) {
         let mut rooms = self.rooms.lock().unwrap();
-        let Some(room) = rooms.get_mut(code) else { return };
+        let Some(room) = rooms.get_mut(code) else {
+            return;
+        };
         let Some(member) = room.members.iter_mut().find(|m| m.id == id) else {
             return;
         };
@@ -346,9 +368,13 @@ mod tests {
         let (host_box, mut host_inbox) = outbox();
         let (code, pin) = state.create_room(1, "Ana".into(), host_box);
 
-        let reply = state.join(&code, &pin, 2, "Ben".into(), outbox().0).unwrap();
+        let reply = state
+            .join(&code, &pin, 2, "Ben".into(), outbox().0)
+            .unwrap();
         match reply {
-            ServerMsg::Joined { id, host_id, peers, .. } => {
+            ServerMsg::Joined {
+                id, host_id, peers, ..
+            } => {
                 assert_eq!((id, host_id), (2, 1));
                 assert_eq!(peers.len(), 1);
                 assert_eq!(peers[0].name, "Ana");
@@ -368,13 +394,22 @@ mod tests {
 
         let wrong = Pin(if pin.0 == "0000" { "1111" } else { "0000" }.into());
         let err = |r: Result<ServerMsg, ErrorCode>| r.unwrap_err();
-        assert_eq!(err(state.join("ZZZZZ", &pin, 2, "B".into(), outbox().0)), ErrorCode::NotFound);
-        assert_eq!(err(state.join(&code, &wrong, 2, "B".into(), outbox().0)), ErrorCode::BadPin);
+        assert_eq!(
+            err(state.join("ZZZZZ", &pin, 2, "B".into(), outbox().0)),
+            ErrorCode::NotFound
+        );
+        assert_eq!(
+            err(state.join(&code, &wrong, 2, "B".into(), outbox().0)),
+            ErrorCode::BadPin
+        );
 
         for id in 2..=8 {
             state.join(&code, &pin, id, "x".into(), outbox().0).unwrap();
         }
-        assert_eq!(err(state.join(&code, &pin, 9, "B".into(), outbox().0)), ErrorCode::Full);
+        assert_eq!(
+            err(state.join(&code, &pin, 9, "B".into(), outbox().0)),
+            ErrorCode::Full
+        );
     }
 
     #[test]
@@ -393,12 +428,20 @@ mod tests {
         let (code, pin) = state.create_room(1, "Ana".into(), outbox().0);
         let (ben_box, mut ben_inbox) = outbox();
         state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
-        state.join(&code, &pin, 3, "Cat".into(), outbox().0).unwrap();
+        state
+            .join(&code, &pin, 3, "Cat".into(), outbox().0)
+            .unwrap();
         while ben_inbox.try_recv().is_ok() {} // skip "Cat joined"
 
         state.leave(&code, 1); // the host leaves
-        assert!(matches!(ben_inbox.try_recv(), Ok(ServerMsg::PeerLeft { id: 1 })));
-        assert!(matches!(ben_inbox.try_recv(), Ok(ServerMsg::HostChanged { id: 2 })));
+        assert!(matches!(
+            ben_inbox.try_recv(),
+            Ok(ServerMsg::PeerLeft { id: 1 })
+        ));
+        assert!(matches!(
+            ben_inbox.try_recv(),
+            Ok(ServerMsg::HostChanged { id: 2 })
+        ));
     }
 
     #[test]
@@ -410,7 +453,10 @@ mod tests {
         let (other_code, _) = state.create_room(3, "Eve".into(), outbox().0);
 
         state.relay(&code, 1, 2, serde_json::json!({"sdp": "x"}));
-        assert!(matches!(ben_inbox.try_recv(), Ok(ServerMsg::Signal { from: 1, .. })));
+        assert!(matches!(
+            ben_inbox.try_recv(),
+            Ok(ServerMsg::Signal { from: 1, .. })
+        ));
 
         // Eve is in another room: her message must not reach Ben.
         state.relay(&other_code, 3, 2, serde_json::json!({"sdp": "x"}));
@@ -423,11 +469,16 @@ mod tests {
         let state = Rooms::default();
         let (ana_box, mut ana_inbox) = outbox();
         let (code, pin) = state.create_room(1, "Ana".into(), ana_box);
-        state.join(&code, &pin, 2, "Ben".into(), outbox().0).unwrap();
+        state
+            .join(&code, &pin, 2, "Ben".into(), outbox().0)
+            .unwrap();
         ana_inbox.try_recv().unwrap(); // skip "Ben joined"
 
         state.set_muted(&code, 2, true);
-        assert!(matches!(ana_inbox.try_recv(), Ok(ServerMsg::PeerMuted { id: 2, muted: true })));
+        assert!(matches!(
+            ana_inbox.try_recv(),
+            Ok(ServerMsg::PeerMuted { id: 2, muted: true })
+        ));
     }
 
     #[test]
@@ -447,7 +498,9 @@ mod tests {
     fn reset_pin_locks_out_old_pin() {
         let state = Rooms::default();
         let (code, old_pin) = state.create_room(1, "Ana".into(), outbox().0);
-        state.join(&code, &old_pin, 2, "Ben".into(), outbox().0).unwrap();
+        state
+            .join(&code, &old_pin, 2, "Ben".into(), outbox().0)
+            .unwrap();
 
         assert_eq!(state.reset_pin(&code, 2), Err(ErrorCode::BadRequest)); // not host
         let new_pin = state.reset_pin(&code, 1).unwrap();

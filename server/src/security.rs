@@ -47,12 +47,15 @@ impl Guard {
     /// Fails with `RATE_LIMITED` if they've made too many this minute.
     pub fn allow_attempt(&self, ip: IpAddr, now: Instant) -> Result<(), ErrorCode> {
         let mut inner = self.inner.lock().unwrap();
-        let a = inner
-            .attempts
-            .entry(ip)
-            .or_insert(Attempts { window_start: now, count: 0 });
+        let a = inner.attempts.entry(ip).or_insert(Attempts {
+            window_start: now,
+            count: 0,
+        });
         if now.duration_since(a.window_start) >= WINDOW {
-            *a = Attempts { window_start: now, count: 0 }; // new minute
+            *a = Attempts {
+                window_start: now,
+                count: 0,
+            }; // new minute
         }
         a.count = a.count.saturating_add(1);
         if a.count > MAX_ATTEMPTS {
@@ -77,7 +80,11 @@ impl Guard {
         let w = inner
             .wrong_pins
             .entry((ip, code.to_string()))
-            .or_insert(WrongPins { count: 0, locked_until: None, last: now });
+            .or_insert(WrongPins {
+                count: 0,
+                locked_until: None,
+                last: now,
+            });
         if w.locked_until.is_some_and(|until| now >= until) {
             // An old lockout ran out: start counting from zero again.
             w.count = 0;

@@ -29,7 +29,11 @@ impl fmt::Debug for Pin {
 
 /// Messages the browser sends to the server.
 #[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
 pub enum ClientMsg {
     Create {
         #[serde(default)]
@@ -43,9 +47,16 @@ pub enum ClientMsg {
     },
     /// WebRTC setup data (`{sdp}` or `{candidate}`) for one other peer.
     /// The server never looks inside `data`; it only relays it.
-    Signal { to: PeerId, data: Value },
-    Mute { muted: bool },
-    Kick { id: PeerId },
+    Signal {
+        to: PeerId,
+        data: Value,
+    },
+    Mute {
+        muted: bool,
+    },
+    Kick {
+        id: PeerId,
+    },
     ResetPin,
     Leave,
 }
@@ -53,7 +64,11 @@ pub enum ClientMsg {
 /// Messages the server sends to the browser.
 /// `Clone` so one message can be copied into several people's outboxes.
 #[derive(Debug, Clone, Serialize)]
-#[serde(tag = "type", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
 pub enum ServerMsg {
     Created {
         code: String,
@@ -67,13 +82,30 @@ pub enum ServerMsg {
         peers: Vec<PeerInfo>,
         ice_servers: Vec<IceServer>,
     },
-    Error { error: ErrorCode },
-    PeerJoined { id: PeerId, name: String },
-    PeerLeft { id: PeerId },
-    PeerMuted { id: PeerId, muted: bool },
-    Signal { from: PeerId, data: Value },
-    HostChanged { id: PeerId },
-    PinReset { pin: Pin },
+    Error {
+        error: ErrorCode,
+    },
+    PeerJoined {
+        id: PeerId,
+        name: String,
+    },
+    PeerLeft {
+        id: PeerId,
+    },
+    PeerMuted {
+        id: PeerId,
+        muted: bool,
+    },
+    Signal {
+        from: PeerId,
+        data: Value,
+    },
+    HostChanged {
+        id: PeerId,
+    },
+    PinReset {
+        pin: Pin,
+    },
     Kicked,
 }
 
@@ -149,7 +181,11 @@ mod tests {
             code: "KXMRP".into(),
             id: 2,
             host_id: 1,
-            peers: vec![PeerInfo { id: 1, name: "Ana".into(), muted: false }],
+            peers: vec![PeerInfo {
+                id: 1,
+                name: "Ana".into(),
+                muted: false,
+            }],
             ice_servers: vec![IceServer {
                 urls: vec!["stun:stun.example.com:3478".into()],
                 username: None,
@@ -171,7 +207,9 @@ mod tests {
 
     #[test]
     fn serializes_error_code() {
-        let msg = ServerMsg::Error { error: ErrorCode::BadPin };
+        let msg = ServerMsg::Error {
+            error: ErrorCode::BadPin,
+        };
         assert_eq!(
             serde_json::to_string(&msg).unwrap(),
             r#"{"type":"error","error":"BAD_PIN"}"#
@@ -180,7 +218,11 @@ mod tests {
 
     #[test]
     fn debug_output_hides_pin() {
-        let msg = ClientMsg::Join { code: "KXMRP".into(), pin: Pin("4821".into()), name: "".into() };
+        let msg = ClientMsg::Join {
+            code: "KXMRP".into(),
+            pin: Pin("4821".into()),
+            name: "".into(),
+        };
         let printed = format!("{msg:?}");
         assert!(!printed.contains("4821"), "PIN leaked: {printed}");
     }
