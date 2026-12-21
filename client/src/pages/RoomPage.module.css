@@ -2,7 +2,9 @@
    colour mixed into the background. */
 
 .room {
-  position: relative;
+  /* A column: top bar, the blocks (taking all the space left), bottom bar. */
+  display: flex;
+  flex-direction: column;
   height: 100dvh;
   overflow: hidden;
   /* Makes the room a "container", so names can size by its width (cqi). */
@@ -12,8 +14,7 @@
 /* The blocks sit 1px apart; the grid's own background shows through those
    gaps as thin divider lines. Columns and rows are set inline (see gridFor). */
 .grid {
-  position: absolute;
-  inset: 0;
+  flex: 1;
   display: grid;
   gap: 1px;
   background: color-mix(in srgb, var(--fg) 18%, var(--bg));
@@ -67,25 +68,38 @@
   }
 }
 
-/* Top bar: ← (from BackButton) left, room code centre, INVITE right.
-   z-index keeps them above a speaking outline. */
+/* Top and bottom bars, each with a faded line between it and the blocks. */
+.bar,
+.controls {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-color: color-mix(in srgb, var(--fg) 18%, var(--bg));
+  border-style: solid;
+  border-width: 0;
+}
+
+/* Top bar: ← (from BackButton) left, room code centre, INVITE right. */
+.bar {
+  height: 4.75rem;
+  border-bottom-width: 1px;
+}
+
+.controls {
+  height: 6.5rem;
+  border-top-width: 1px;
+}
+
 .code {
-  position: absolute;
-  top: 1.4rem;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.25rem;
-  /* Covers the divider lines behind the code. */
-  padding: 0.3rem 0.6rem;
-  background: var(--bg);
+  gap: 0.3rem;
   font-size: 0.95rem;
   letter-spacing: 0.25em;
   margin-right: -0.25em;
-  pointer-events: none;
 }
 
 .pin {
@@ -96,9 +110,9 @@
 
 .invite {
   position: absolute;
-  top: 1.1rem;
+  top: 50%;
   right: 1rem;
-  z-index: 2;
+  transform: translateY(-50%);
   padding: 0.55rem 0.8rem;
   border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
   border-radius: 8px;
@@ -109,11 +123,6 @@
 
 /* Mic: filled (swapped colours) while live, an outline when muted. */
 .mic {
-  position: absolute;
-  bottom: 1.5rem;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 2;
   width: 64px;
   height: 64px;
   border-radius: 50%;

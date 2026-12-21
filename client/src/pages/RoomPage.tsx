@@ -42,6 +42,16 @@ export default function RoomPage({
 
   return (
     <main className={`${styles.room} ${scheme}`}>
+      {/* Top bar: the blocks start below it, so nothing covers them. */}
+      <header className={styles.bar}>
+        <BackButton onClick={onLeave} />
+        <div className={styles.code}>
+          <span>{room.code}</span>
+          {room.pin && <span className={styles.pin}>PIN {room.pin}</span>}
+        </div>
+        <InviteButton code={room.code} pin={room.pin} />
+      </header>
+
       {/* One flat grid: React keeps each person's block (by `key`) when the
           layout changes, so only someone who just joined fades in. */}
       <div
@@ -63,21 +73,17 @@ export default function RoomPage({
         ))}
       </div>
 
-      <BackButton onClick={onLeave} />
-      <div className={styles.code}>
-        <span>{room.code}</span>
-        {room.pin && <span className={styles.pin}>PIN {room.pin}</span>}
-      </div>
-      <InviteButton code={room.code} pin={room.pin} />
-
-      <button
-        className={`${styles.mic} ${room.myMuted ? styles.micOff : ''}`}
-        onClick={onToggleMute}
-        aria-label={room.myMuted ? 'Unmute' : 'Mute'}
-        aria-pressed={room.myMuted}
-      >
-        <MicIcon off={room.myMuted} />
-      </button>
+      {/* Bottom bar, for the same reason. */}
+      <footer className={styles.controls}>
+        <button
+          className={`${styles.mic} ${room.myMuted ? styles.micOff : ''}`}
+          onClick={onToggleMute}
+          aria-label={room.myMuted ? 'Unmute' : 'Mute'}
+          aria-pressed={room.myMuted}
+        >
+          <MicIcon off={room.myMuted} />
+        </button>
+      </footer>
     </main>
   )
 }
