@@ -86,20 +86,20 @@ test("create gives a 5-letter code and a 4-digit PIN", async (t) => {
   assert.match(pin, /^\d{4}$/);
 });
 
-test("join: wrong PIN is refused, right PIN gets in, others are told", async (t) => {
+test("join: wrong PIN is refused, right PIN gets in, others are told (name cleaned)", async (t) => {
   const url = await startServer(t);
   const host = await createRoom(t, url, "Ana");
 
   const bad = await joinRoom(t, url, host.code, wrongPin(host.pin), "Ben");
   assert.deepEqual(bad.reply, { type: "error", error: "BAD_PIN" });
 
-  const ben = await joinRoom(t, url, host.code.toLowerCase(), host.pin, "  Ben  ");
+  const ben = await joinRoom(t, url, host.code.toLowerCase(), host.pin, " Ben-1! ");
   assert.equal(ben.reply.type, "joined");
   assert.equal(ben.reply.hostId, host.id);
-  assert.deepEqual(ben.reply.peers, [{ id: host.id, name: "Ana", muted: false }]);
+  assert.deepEqual(ben.reply.peers, [{ id: host.id, name: "ANA", muted: false }]);
   assert.ok(ben.reply.iceServers.length > 0);
 
-  assert.deepEqual(await host.client.next(), { type: "peer-joined", id: ben.reply.id, name: "Ben" });
+  assert.deepEqual(await host.client.next(), { type: "peer-joined", id: ben.reply.id, name: "BEN1" });
 });
 
 test("unknown room and garbage messages", async (t) => {

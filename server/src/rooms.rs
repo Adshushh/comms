@@ -306,19 +306,21 @@ pub fn valid_pin(pin: &Pin) -> bool {
     pin.0.len() == 4 && pin.0.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Tidy a user-supplied name: drop invisible control characters, trim
-/// spaces, cap at 24 characters, and use "Guest" if nothing is left.
+/// Tidy a user-supplied username: keep only letters A-Z and digits 0-9,
+/// uppercased (so "ad esh!" becomes "ADESH"), cap at 24 characters, and use
+/// "GUEST" if nothing is left. The website does the same as you type; this is
+/// the check that can't be skipped.
 pub fn clean_name(raw: &str) -> String {
     let name: String = raw
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
         .take(MAX_NAME_CHARS)
         .collect();
-    let name = name.trim();
     if name.is_empty() {
-        "Guest".to_string()
+        "GUEST".to_string()
     } else {
-        name.to_string()
+        name
     }
 }
 
@@ -359,10 +361,12 @@ mod tests {
 
     #[test]
     fn names_are_cleaned() {
-        assert_eq!(clean_name(""), "Guest");
-        assert_eq!(clean_name("   "), "Guest");
-        assert_eq!(clean_name("  Ana  "), "Ana");
-        assert_eq!(clean_name("A\nn\ta"), "Ana");
+        assert_eq!(clean_name(""), "GUEST");
+        assert_eq!(clean_name("  !? "), "GUEST");
+        assert_eq!(clean_name("  ana  "), "ANA");
+        assert_eq!(clean_name("Ad esh_2!"), "ADESH2");
+        assert_eq!(clean_name("A\nn\ta"), "ANA");
+        assert_eq!(clean_name("Zoë"), "ZO"); // non-English letters are dropped
         assert_eq!(clean_name(&"x".repeat(50)).chars().count(), 24);
     }
 
