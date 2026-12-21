@@ -106,6 +106,11 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                 }
             }
             Some(msg) = inbox.recv() => {
+                // Kicked: the room already removed us; forget it here too.
+                // The connection stays open so they could join another room.
+                if matches!(msg, ServerMsg::Kicked) {
+                    conn.room = None;
+                }
                 if send(&mut socket, &msg).await.is_err() {
                     break;
                 }
@@ -187,10 +192,27 @@ fn handle_text(state: &AppState, conn: &mut Conn, text: &str) -> Option<ServerMs
             None
         }
 
-        other => {
-            // Not implemented yet. Safe to log: PINs are redacted.
-            tracing::info!(id = conn.id, "got {other:?}");
-            None
+        ClientMsg::Kick { id } => {
+            let Some(code) = &conn.room else {
+                return error(ErrorCode::BadRequest);
+            };
+            match state.kick(code, conn.id, id) {
+                Ok(()) => {
+                    tracing::info!(id = conn.id, kicked = id, "kicked");
+                    None
+                }
+                Err(e) => error(e),
+            }
+        }
+
+        ClientMsg::ResetPin => {
+            let Some(code) = &conn.room else {
+                return error(ErrorCode::BadRequest);
+            };
+            match state.reset_pin(code, conn.id) {
+                Ok(pin) => Some(ServerMsg::PinReset { pin }),
+                Err(e) => error(e),
+            }
         }
     }
 }

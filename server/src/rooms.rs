@@ -197,6 +197,38 @@ impl AppState {
         room.broadcast(id, &ServerMsg::PeerMuted { id, muted });
     }
 
+    /// Host only: remove `target` from the room.
+    pub fn kick(&self, code: &str, by: PeerId, target: PeerId) -> Result<(), ErrorCode> {
+        let mut rooms = self.rooms.lock().unwrap();
+        let room = rooms.get_mut(code).ok_or(ErrorCode::NotFound)?;
+        if room.host != by || target == by {
+            return Err(ErrorCode::BadRequest);
+        }
+        let member = room.members.iter().find(|m| m.id == target);
+        let member = member.ok_or(ErrorCode::BadRequest)?;
+        member.send(ServerMsg::Kicked);
+        room.remove(target);
+        Ok(())
+    }
+
+    /// Host only: give the room a new PIN. People already inside stay;
+    /// only new joiners need the new PIN.
+    pub fn reset_pin(&self, code: &str, by: PeerId) -> Result<Pin, ErrorCode> {
+        let mut rooms = self.rooms.lock().unwrap();
+        let room = rooms.get_mut(code).ok_or(ErrorCode::NotFound)?;
+        if room.host != by {
+            return Err(ErrorCode::BadRequest);
+        }
+        let new_pin = loop {
+            let pin = random_pin();
+            if pin != room.pin {
+                break pin;
+            }
+        };
+        room.pin = new_pin.clone();
+        Ok(new_pin)
+    }
+
     #[cfg(test)]
     fn room_count(&self) -> usize {
         self.rooms.lock().unwrap().len()
@@ -396,6 +428,34 @@ mod tests {
 
         state.set_muted(&code, 2, true);
         assert!(matches!(ana_inbox.try_recv(), Ok(ServerMsg::PeerMuted { id: 2, muted: true })));
+    }
+
+    #[test]
+    fn only_host_can_kick() {
+        let state = AppState::default();
+        let (code, pin) = state.create_room(1, "Ana".into(), outbox().0);
+        let (ben_box, mut ben_inbox) = outbox();
+        state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
+
+        assert_eq!(state.kick(&code, 2, 1), Err(ErrorCode::BadRequest)); // Ben isn't host
+        assert_eq!(state.kick(&code, 1, 2), Ok(()));
+        assert!(matches!(ben_inbox.try_recv(), Ok(ServerMsg::Kicked)));
+        assert_eq!(state.kick(&code, 1, 2), Err(ErrorCode::BadRequest)); // already gone
+    }
+
+    #[test]
+    fn reset_pin_locks_out_old_pin() {
+        let state = AppState::default();
+        let (code, old_pin) = state.create_room(1, "Ana".into(), outbox().0);
+        state.join(&code, &old_pin, 2, "Ben".into(), outbox().0).unwrap();
+
+        assert_eq!(state.reset_pin(&code, 2), Err(ErrorCode::BadRequest)); // not host
+        let new_pin = state.reset_pin(&code, 1).unwrap();
+        assert_ne!(new_pin, old_pin);
+
+        let join = |pin| state.join(&code, pin, 3, "Cat".into(), outbox().0);
+        assert_eq!(join(&old_pin).unwrap_err(), ErrorCode::BadPin);
+        assert!(join(&new_pin).is_ok());
     }
 
     #[test]
