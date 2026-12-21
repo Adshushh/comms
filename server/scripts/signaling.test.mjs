@@ -357,3 +357,23 @@ test("a wrong ticket is refused", async (t) => {
   eve.send({ type: "rejoin", code: host.code, ticket: "0".repeat(32) });
   assert.deepEqual(await eve.next(), { type: "error", error: "NOT_FOUND" });
 });
+
+test("one address can't open more than 30 connections", async (t) => {
+  const url = await startServer(t);
+  const open = [];
+  for (let i = 0; i < 30; i++) open.push(await connect(t, url));
+  // The 31st is refused before the WebSocket even opens.
+  await assert.rejects(connect(t, url));
+  // Closing one frees a slot.
+  open[0].ws.close();
+  await new Promise((r) => setTimeout(r, 100));
+  await connect(t, url);
+});
+
+test("a connection flooding messages is dropped", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  const closed = new Promise((resolve) => host.client.ws.addEventListener("close", resolve));
+  for (let i = 0; i < 400; i++) host.client.send({ type: "mute", muted: i % 2 === 0 });
+  await closed; // well over the burst of 200: the server hangs up
+});

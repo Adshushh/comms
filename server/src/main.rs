@@ -4,6 +4,7 @@
 //! rooms in memory. This file is the networking; the room rules live in
 //! `rooms.rs`.
 
+mod limits;
 mod protocol;
 mod rooms;
 mod security;
@@ -12,9 +13,11 @@ use axum::{
     Router,
     extract::ws::{Message, WebSocket, WebSocketUpgrade},
     extract::{ConnectInfo, State},
-    response::Response,
+    http::StatusCode,
+    response::{IntoResponse, Response},
     routing::get,
 };
+use limits::{ConnLimit, ConnSlot, LOBBY_TIMEOUT, MessageBudget};
 use protocol::{ClientMsg, ErrorCode, PeerId, ServerMsg};
 use rooms::{Outbox, Rooms, clean_name, ice_servers, normalize_code, valid_pin};
 use security::Guard;
@@ -28,6 +31,9 @@ use tokio::sync::mpsc;
 struct App {
     rooms: Rooms,
     guard: Guard,
+    /// Open connections per IP (an `Arc` so each connection's slot can
+    /// hand itself back when it closes).
+    conns: Arc<ConnLimit>,
 }
 
 // `#[tokio::main]` turns `main` into an async function by starting the tokio
@@ -95,12 +101,18 @@ async fn ws_handler(
     // TODO(deploy): behind Caddy every connection comes from Caddy's IP, so
     // the real client IP will have to be read from the X-Forwarded-For header.
     let ip = addr.ip();
+    // Too many connections open from this IP already: refuse before the
+    // WebSocket even starts (HTTP 429 "Too Many Requests").
+    let Some(slot) = app.conns.try_open(ip) else {
+        tracing::warn!(%ip, "too many connections");
+        return (StatusCode::TOO_MANY_REQUESTS, "too many connections").into_response();
+    };
     // `move |socket| ...` is a closure (like a Python lambda) that takes
     // ownership of `app` and `ip` so the new task can keep using them.
     // Refuse oversized messages: SDP offers are a few KB, so 64 KB is plenty.
     ws.max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
-        .on_upgrade(move |socket| handle_socket(socket, app, ip))
+        .on_upgrade(move |socket| handle_socket(socket, app, ip, slot))
 }
 
 /// How many messages can wait in one connection's outbox.
@@ -127,7 +139,8 @@ struct Conn {
 /// One of these runs per connected client, as its own lightweight tokio
 /// "task" (a green thread). Thousands can run on a handful of OS threads,
 /// because each one yields at every `.await` while it waits for the network.
-async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr) {
+async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr, _slot: ConnSlot) {
+    // `_slot` is held until this function ends; dropping it frees the slot.
     // `outbox` is the sending end (given to rooms), `inbox` the receiving end
     // (only this task reads it).
     let (outbox, mut inbox) = mpsc::channel::<ServerMsg>(OUTBOX_SIZE);
@@ -140,10 +153,16 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr) {
     tracing::info!(id = conn.id, "client connected");
 
     let mut last_heard = Instant::now();
+    // Last moment this connection was in a room (or when it opened).
+    let mut last_in_room = Instant::now();
+    let mut budget = MessageBudget::new(Instant::now());
     let mut ping_timer =
         tokio::time::interval_at(tokio::time::Instant::now() + PING_EVERY, PING_EVERY);
 
     loop {
+        if conn.room.is_some() {
+            last_in_room = Instant::now();
+        }
         // Wait for whichever happens first: a message from the browser, or a
         // message from another connection landing in our outbox.
         tokio::select! {
@@ -153,6 +172,10 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr) {
                 last_heard = Instant::now(); // any message, pongs included
                 match msg {
                     Message::Text(text) => {
+                        if !budget.take(Instant::now()) {
+                            tracing::warn!(id = conn.id, "too many messages, dropping");
+                            break;
+                        }
                         if let Some(reply) = handle_text(&app, &mut conn, &text)
                             && send(&mut socket, &reply).await.is_err()
                         {
@@ -167,6 +190,10 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr) {
             _ = ping_timer.tick() => {
                 if last_heard.elapsed() > SILENCE_LIMIT {
                     tracing::info!(id = conn.id, "no heartbeat, dropping");
+                    break;
+                }
+                if conn.room.is_none() && last_in_room.elapsed() > LOBBY_TIMEOUT {
+                    tracing::info!(id = conn.id, "not in a room, closing");
                     break;
                 }
                 if socket.send(Message::Ping(Default::default())).await.is_err() {
