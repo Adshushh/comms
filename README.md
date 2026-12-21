@@ -9,3 +9,14 @@ Work in progress.
 
 - `server/` – signaling server (Rust, tokio + axum)
 - `client/` – web app (React + Vite + TypeScript), coming soon
+
+## Running the server
+
+Needs Rust (via [rustup](https://rustup.rs)) and Node 22+ for the end-to-end tests.
+
+```bash
+cd server
+cargo run                                      # ws://127.0.0.1:8080/ws (set PORT to change)
+cargo test                                     # unit tests
+cargo build && node --test scripts/signaling.test.mjs   # end-to-end tests
+```
