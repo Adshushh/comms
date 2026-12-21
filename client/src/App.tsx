@@ -30,6 +30,8 @@ export default function App() {
   // Setup messages that arrive while we're still waiting for the mic.
   const early = useRef<{ from: PeerId; data: SignalData }[]>([])
   const [speaking, setSpeaking] = useState<ReadonlySet<PeerId>>(new Set())
+  // How loud each person is for you, in % (missing = 100).
+  const [volumes, setVolumes] = useState<Record<PeerId, number>>({})
 
   /** Back to the home page, closing the connection, with an optional message. */
   function goHome(message = '') {
@@ -39,6 +41,7 @@ export default function App() {
     detector.current = null
     early.current = []
     setSpeaking(new Set())
+    setVolumes({})
     conn.current?.close()
     conn.current = null
     inRoom.current = false
@@ -170,6 +173,16 @@ export default function App() {
         myName={myName}
         scheme={scheme}
         speaking={speaking}
+        volumes={volumes}
+        onVolume={(id, percent) => {
+          voice.current?.setVolume(id, percent)
+          setVolumes((v) => ({ ...v, [id]: percent }))
+        }}
+        // Host actions: the server checks they really come from the host.
+        onForceMute={(id) => conn.current?.send({ type: 'force-mute', id })}
+        onKick={(id) => conn.current?.send({ type: 'kick', id })}
+        onNewPin={() => conn.current?.send({ type: 'reset-pin' })}
+        onLock={(locked) => conn.current?.send({ type: 'lock', locked })}
         onToggleMute={() => {
           const muted = !room.myMuted
           voice.current?.setMuted(muted)

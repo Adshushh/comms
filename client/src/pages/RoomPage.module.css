@@ -50,6 +50,27 @@
   opacity: 0.18;
 }
 
+/* Tapped: full strength, in a swapped-colour box. */
+.selected {
+  opacity: 1;
+}
+
+.selected .name {
+  background: var(--fg);
+  color: var(--bg);
+  border-radius: 0.12em;
+}
+
+/* Other people's names are buttons; they look the same as plain names. */
+.nameButton {
+  text-align: left;
+}
+
+.name {
+  padding: 0 0.12em;
+  margin-left: -0.12em; /* the padding is for the selected box; keep names lined up */
+}
+
 .name {
   line-height: 1.05;
   letter-spacing: 0.04em;
@@ -84,6 +105,97 @@
 
 .controls {
   height: 6.5rem;
+  padding: 0 1.25rem;
+  transition: height 200ms ease;
+}
+
+/* Someone's selected: the bottom bar grows into their controls. */
+.controls.open {
+  height: 12rem;
+}
+
+.panel {
+  width: 100%;
+  max-width: 28rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  animation: appear 200ms ease both;
+}
+
+.panelTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 1rem;
+  letter-spacing: 0.1em;
+}
+
+.close {
+  width: 2rem;
+  height: 2rem;
+  opacity: 0.7;
+}
+
+.volume {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.volume input {
+  flex: 1;
+  accent-color: var(--fg); /* the slider in our colour, not the browser's blue */
+}
+
+.volume span:last-child {
+  width: 3rem;
+  text-align: right;
+}
+
+.buttons {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.button {
+  flex: 1;
+  height: 2.75rem;
+  border: 1px solid color-mix(in srgb, var(--fg) 40%, transparent);
+  border-radius: 8px;
+  font-size: 0.75rem;
+  letter-spacing: 0.18em;
+}
+
+.button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* KICK: can't be red, so a thick outline in full colour instead. */
+.strong {
+  border: 2px solid var(--fg);
+}
+
+/* The confirm KICK: swapped colours. */
+.fill {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+}
+
+.ask {
+  text-align: center;
+  font-size: 1rem;
+  letter-spacing: 0.12em;
+}
+
+.panel .small {
+  text-align: center;
+}
+
+.volume .small {
+  text-align: left;
 }
 
 .code {
@@ -96,10 +208,34 @@
   margin-right: -0.25em;
 }
 
-.pin {
+/* Small faded labels: PIN, LOCKED, VOLUME, hints. */
+.small {
   font-size: 0.65rem;
   letter-spacing: 0.2em;
   color: color-mix(in srgb, var(--fg) 55%, transparent);
+}
+
+/* Host only, under the code: PIN 1234 [NEW] [LOCK] */
+.hostRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-right: 0.25em; /* undo the code's letter-spacing fix */
+}
+
+.tiny {
+  padding: 0.2rem 0.4rem;
+  border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);
+  border-radius: 5px;
+  font-size: 0.55rem;
+  letter-spacing: 0.18em;
+}
+
+/* LOCK switched on: swapped colours. */
+.tinyOn {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
 }
 
 .invite {

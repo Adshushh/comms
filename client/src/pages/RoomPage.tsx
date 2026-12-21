@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import BackButton from '../components/BackButton'
 import type { PeerId } from '../lib/protocol'
 import type { Room } from '../lib/room'
@@ -9,44 +9,68 @@ type Props = {
   myName: string
   /** Colours of the half you came from (see index.css). */
   scheme: 'light' | 'dark'
-  /** Who's talking right now. Filled in once voice is added. */
-  speaking?: ReadonlySet<PeerId>
+  /** Who's talking right now. */
+  speaking: ReadonlySet<PeerId>
+  /** How loud each person is for you, in % (100 if not set). */
+  volumes: Readonly<Record<PeerId, number>>
   onToggleMute: () => void
   onLeave: () => void
+  onVolume: (id: PeerId, percent: number) => void
+  // Host only:
+  onForceMute: (id: PeerId) => void
+  onKick: (id: PeerId) => void
+  onNewPin: () => void
+  onLock: (locked: boolean) => void
 }
 
 type Person = { id: PeerId; name: string; muted: boolean; isMe: boolean }
-
-const NOBODY: ReadonlySet<PeerId> = new Set()
 
 /**
  * The room: everyone's username, big and stacked. Whoever is talking shows at
  * full strength; everyone else fades back. Every name is the same size however
  * many people there are. You're first, then everyone in the order they joined.
+ *
+ * Tap someone else's name to open their controls in the bottom bar: volume for
+ * everyone, plus MUTE and KICK for the host.
  */
-export default function RoomPage({
-  room,
-  myName,
-  scheme,
-  speaking = NOBODY,
-  onToggleMute,
-  onLeave,
-}: Props) {
+export default function RoomPage(props: Props) {
+  const { room, myName, scheme, speaking, volumes } = props
+  const isHost = room.hostId === room.myId
   const people: Person[] = [
     { id: room.myId, name: myName, muted: room.myMuted, isMe: true },
     ...room.peers.map((p) => ({ ...p, isMe: false })),
   ]
 
+  const [selectedId, setSelectedId] = useState<PeerId | null>(null)
+  // If they leave while selected, the panel simply closes.
+  const selected = room.peers.find((p) => p.id === selectedId) ?? null
+
+  // Escape closes the panel.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSelectedId(null)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   return (
     <main className={`${styles.room} ${scheme}`}>
       <header className={styles.bar}>
-        <BackButton onClick={onLeave} />
+        <BackButton onClick={props.onLeave} />
         <div className={styles.code}>
           <span>{room.code}</span>
-          {room.pin && <span className={styles.pin}>PIN {room.pin}</span>}
+          {isHost && room.pin ? (
+            <HostRow
+              pin={room.pin}
+              locked={room.locked}
+              onNewPin={props.onNewPin}
+              onLock={props.onLock}
+            />
+          ) : (
+            room.locked && <span className={styles.small}>LOCKED</span>
+          )}
         </div>
         {/* Host only: only the host knows the PIN, so only their link works. */}
-        {room.pin ? <InviteButton code={room.code} pin={room.pin} /> : <span />}
+        {isHost && room.pin ? <InviteButton code={room.code} pin={room.pin} /> : <span />}
       </header>
 
       <ul className={styles.names}>
@@ -56,33 +80,169 @@ export default function RoomPage({
             person={p}
             isHost={p.id === room.hostId}
             speaking={speaking.has(p.id)}
+            volume={volumes[p.id] ?? 100}
+            selected={p.id === selected?.id}
+            onSelect={() => setSelectedId(p.id === selectedId ? null : p.id)}
           />
         ))}
       </ul>
 
-      <footer className={styles.controls}>
-        <button
-          className={`${styles.mic} ${room.myMuted ? styles.micOff : ''}`}
-          onClick={onToggleMute}
-          aria-label={room.myMuted ? 'Unmute' : 'Mute'}
-          aria-pressed={room.myMuted}
-        >
-          <MicIcon off={room.myMuted} />
-        </button>
+      <footer className={`${styles.controls} ${selected ? styles.open : ''}`}>
+        {selected ? (
+          <PersonPanel
+            // A fresh panel per person, so a half-done KICK? doesn't carry over.
+            key={selected.id}
+            person={selected}
+            isHost={isHost}
+            volume={volumes[selected.id] ?? 100}
+            onVolume={(v) => props.onVolume(selected.id, v)}
+            onForceMute={() => props.onForceMute(selected.id)}
+            onKick={() => {
+              props.onKick(selected.id)
+              setSelectedId(null)
+            }}
+            onClose={() => setSelectedId(null)}
+          />
+        ) : (
+          <button
+            className={`${styles.mic} ${room.myMuted ? styles.micOff : ''}`}
+            onClick={props.onToggleMute}
+            aria-label={room.myMuted ? 'Unmute' : 'Mute'}
+            aria-pressed={room.myMuted}
+          >
+            <MicIcon off={room.myMuted} />
+          </button>
+        )}
       </footer>
     </main>
   )
 }
 
-function Name(props: { person: Person; isHost: boolean; speaking: boolean }) {
-  const { person, isHost, speaking } = props
-  const tags = [person.isMe && 'YOU', isHost && 'HOST', person.muted && 'MUTED'].filter(Boolean)
-  const classes = [styles.person, speaking && styles.speaking, person.muted && styles.muted]
+function Name(props: {
+  person: Person
+  isHost: boolean
+  speaking: boolean
+  volume: number
+  selected: boolean
+  onSelect: () => void
+}) {
+  const { person, isHost, speaking, volume, selected } = props
+  const tags = [
+    person.isMe && 'YOU',
+    isHost && 'HOST',
+    person.muted && 'MUTED',
+    volume !== 100 && `VOL ${volume}%`,
+  ].filter(Boolean)
+  const classes = [
+    styles.person,
+    speaking && styles.speaking,
+    person.muted && styles.muted,
+    selected && styles.selected,
+  ]
+  const label = <span className={styles.name}>{person.name}</span>
   return (
     <li className={classes.filter(Boolean).join(' ')}>
-      <span className={styles.name}>{person.name}</span>
+      {/* Your own name isn't tappable: your controls are the mic button. */}
+      {person.isMe ? (
+        label
+      ) : (
+        <button className={styles.nameButton} onClick={props.onSelect} aria-expanded={selected}>
+          {label}
+        </button>
+      )}
       {tags.length > 0 && <span className={styles.tags}>{tags.join(' · ')}</span>}
     </li>
+  )
+}
+
+/** The bottom bar while someone is selected. */
+function PersonPanel(props: {
+  person: { name: string; muted: boolean }
+  isHost: boolean
+  volume: number
+  onVolume: (percent: number) => void
+  onForceMute: () => void
+  onKick: () => void
+  onClose: () => void
+}) {
+  const { person, isHost, volume } = props
+  const [confirmKick, setConfirmKick] = useState(false)
+
+  if (confirmKick) {
+    return (
+      <div className={styles.panel}>
+        <p className={styles.ask}>KICK {person.name}?</p>
+        <p className={styles.small}>THE ROOM GETS A NEW PIN</p>
+        <div className={styles.buttons}>
+          <button className={styles.button} onClick={() => setConfirmKick(false)}>
+            CANCEL
+          </button>
+          <button className={`${styles.button} ${styles.fill}`} onClick={props.onKick}>
+            KICK
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className={styles.panel}>
+      <div className={styles.panelTop}>
+        <span>{person.name}</span>
+        <button className={styles.close} onClick={props.onClose} aria-label="Close">
+          ✕
+        </button>
+      </div>
+      <label className={styles.volume}>
+        <span className={styles.small}>VOLUME</span>
+        <input
+          type="range"
+          min={0}
+          max={200}
+          step={10}
+          value={volume}
+          onChange={(e) => props.onVolume(Number(e.target.value))}
+        />
+        <span className={styles.small}>{volume}%</span>
+      </label>
+      {isHost && (
+        <div className={styles.buttons}>
+          {/* Once muted, only they can unmute, so the button just says so. */}
+          <button className={styles.button} onClick={props.onForceMute} disabled={person.muted}>
+            {person.muted ? 'MUTED' : 'MUTE'}
+          </button>
+          {/* No red allowed: KICK stands out with a thicker outline. */}
+          <button className={`${styles.button} ${styles.strong}`} onClick={() => setConfirmKick(true)}>
+            KICK
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Under the code, host only: the PIN, a NEW PIN button, and LOCK. */
+function HostRow(props: {
+  pin: string
+  locked: boolean
+  onNewPin: () => void
+  onLock: (locked: boolean) => void
+}) {
+  return (
+    <span className={styles.hostRow}>
+      <span className={styles.small}>PIN {props.pin}</span>
+      <button className={styles.tiny} onClick={props.onNewPin}>
+        NEW
+      </button>
+      <button
+        className={`${styles.tiny} ${props.locked ? styles.tinyOn : ''}`}
+        onClick={() => props.onLock(!props.locked)}
+        aria-pressed={props.locked}
+      >
+        {/* Solid when on; the word stays short so it fits next to INVITE on phones. */}
+        LOCK
+      </button>
+    </span>
   )
 }
 

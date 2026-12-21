@@ -18,14 +18,22 @@ export type SignalData = { sdp: RTCSessionDescriptionInit } | { candidate: RTCIc
 
 type Line = {
   pc: RTCPeerConnection
-  /** Plays their audio. */
+  /** Keeps their audio flowing (muted: the sound itself comes out of `gain`). */
   audio: HTMLAudioElement
+  /** Their volume knob, once their audio has arrived. */
+  gain: GainNode | null
   /** ICE candidates that arrived before their offer/answer: used once it's in. */
   early: RTCIceCandidateInit[]
 }
 
 export class Voice {
   private lines = new Map<PeerId, Line>()
+  /** Plays everyone's audio, each through their own volume knob. */
+  private ctx = new AudioContext()
+  /** Volume per person, 0–2 (1 = normal). Kept even before their audio arrives. */
+  private volumes = new Map<PeerId, number>()
+  /** Browsers keep audio paused until the page is tapped: un-pause on any tap. */
+  private wake = () => void this.ctx.resume()
   /** Our mic, or null if we couldn't get one (listen-only). */
   private mic: MediaStream | null
   private iceServers: IceServer[]
@@ -44,6 +52,16 @@ export class Voice {
     this.iceServers = iceServers
     this.sendSignal = sendSignal
     this.onAudio = onAudio
+    this.wake()
+    document.addEventListener('pointerdown', this.wake)
+  }
+
+  /** How loud someone is for you: 0–200 (%). Only changes what you hear. */
+  setVolume(id: PeerId, percent: number) {
+    const v = Math.max(0, Math.min(200, percent)) / 100
+    this.volumes.set(id, v)
+    const gain = this.lines.get(id)?.gain
+    if (gain) gain.gain.value = v
   }
 
   /** We're the newcomer: call someone already in the room. */
@@ -79,8 +97,10 @@ export class Voice {
     const line = this.lines.get(id)
     if (!line) return
     line.pc.close()
+    line.gain?.disconnect()
     line.audio.srcObject = null
     this.lines.delete(id)
+    this.volumes.delete(id)
   }
 
   /** Muting just stops sending sound; the lines stay open. */
@@ -92,6 +112,8 @@ export class Voice {
   close() {
     for (const id of [...this.lines.keys()]) this.hangUp(id)
     for (const track of this.mic?.getTracks() ?? []) track.stop()
+    document.removeEventListener('pointerdown', this.wake)
+    void this.ctx.close()
   }
 
   /** For testing: how each line is doing. */
@@ -104,7 +126,8 @@ export class Voice {
     const pc = new RTCPeerConnection({ iceServers: this.iceServers })
     const audio = new Audio()
     audio.autoplay = true
-    const line: Line = { pc, audio, early: [] }
+    audio.muted = true
+    const line: Line = { pc, audio, gain: null, early: [] }
     this.lines.set(id, line)
 
     // Send our mic down this line. With no mic, still ask to *receive* audio.
@@ -119,11 +142,17 @@ export class Voice {
       if (e.candidate) this.sendSignal(id, { candidate: e.candidate.toJSON() })
     }
 
-    // Their audio arrives: play it.
+    // Their audio arrives: play it through their volume knob.
+    // (Chrome only delivers WebRTC audio to Web Audio while it's also
+    // attached to an <audio> element, hence the muted one.)
     pc.ontrack = (e) => {
       const stream = e.streams[0] ?? new MediaStream([e.track])
       audio.srcObject = stream
-      void audio.play().catch(() => {}) // can be refused until the user taps the page
+      void audio.play().catch(() => {})
+      line.gain?.disconnect()
+      line.gain = this.ctx.createGain()
+      line.gain.gain.value = this.volumes.get(id) ?? 1
+      this.ctx.createMediaStreamSource(stream).connect(line.gain).connect(this.ctx.destination)
       this.onAudio(id, stream)
     }
 
