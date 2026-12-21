@@ -4,8 +4,12 @@ import styles from './Home.module.css'
 export default function Home() {
   return (
     <main className={styles.home}>
-      <button className={`${styles.half} ${styles.create}`}>CREATE</button>
-      <button className={`${styles.half} ${styles.join}`}>JOIN</button>
+      <button className={`${styles.half} ${styles.create}`}>
+        <span className={styles.label}>CREATE</span>
+      </button>
+      <button className={`${styles.half} ${styles.join}`}>
+        <span className={styles.label}>JOIN</span>
+      </button>
     </main>
   )
 }
