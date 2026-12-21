@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Devices } from '../lib/mic'
-import type { Settings } from '../lib/settings'
+import { keyName, type Settings } from '../lib/settings'
 import styles from './SettingsPanel.module.css'
 
 type Props = {
@@ -68,22 +68,78 @@ export default function SettingsPanel(props: Props) {
       </section>
 
       <section className={styles.section}>
+        <span className={styles.label}>PUSH TO TALK</span>
+        <Segments
+          label="Push to talk"
+          options={[
+            ['OFF', !settings.pushToTalk, () => props.onChange({ pushToTalk: false })],
+            ['ON', settings.pushToTalk, () => props.onChange({ pushToTalk: true })],
+          ]}
+        />
+        {settings.pushToTalk && (
+          <>
+            <KeyPicker value={settings.pttKey} onChange={(pttKey) => props.onChange({ pttKey })} />
+            <span className={styles.hint}>
+              HOLD THE KEY, OR HOLD THE MIC BUTTON, TO TALK
+            </span>
+          </>
+        )}
+      </section>
+
+      <section className={styles.section}>
         <span className={styles.label}>THEME</span>
-        <div className={styles.segments} role="radiogroup" aria-label="Theme">
-          {(['dark', 'light'] as const).map((t) => (
-            <button
-              key={t}
-              role="radio"
-              aria-checked={props.scheme === t}
-              className={props.scheme === t ? styles.on : ''}
-              onClick={() => props.onChange({ theme: t })}
-            >
-              {t.toUpperCase()}
-            </button>
-          ))}
-        </div>
+        <Segments
+          label="Theme"
+          options={(['dark', 'light'] as const).map((t) => [
+            t.toUpperCase(),
+            props.scheme === t,
+            () => props.onChange({ theme: t }),
+          ])}
+        />
       </section>
     </div>
+  )
+}
+
+/** A row of choices (DARK | LIGHT, OFF | ON); the chosen one in swapped colours. */
+function Segments(props: { label: string; options: [string, boolean, () => void][] }) {
+  return (
+    <div className={styles.segments} role="radiogroup" aria-label={props.label}>
+      {props.options.map(([text, on, pick]) => (
+        <button key={text} role="radio" aria-checked={on} className={on ? styles.on : ''} onClick={pick}>
+          {text}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Shows the push-to-talk key; tap it, then press any key to change it. */
+function KeyPicker(props: { value: string; onChange: (code: string) => void }) {
+  const [waiting, setWaiting] = useState(false)
+
+  useEffect(() => {
+    if (!waiting) return
+    const onKey = (e: KeyboardEvent) => {
+      // Catch it first (capture), so nothing else reacts to this key press.
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.code !== 'Escape') props.onChange(e.code) // Escape = keep the old key
+      setWaiting(false)
+    }
+    window.addEventListener('keydown', onKey, { capture: true })
+    return () => window.removeEventListener('keydown', onKey, { capture: true })
+  }, [waiting, props])
+
+  return (
+    <button
+      className={`${styles.pickerButton} ${waiting ? styles.pickerOpen : ''}`}
+      onClick={() => setWaiting(true)}
+    >
+      <span className={styles.pickerText}>
+        {waiting ? 'PRESS A KEY…' : `KEY: ${keyName(props.value)}`}
+      </span>
+    </button>
   )
 }
 

@@ -9,10 +9,21 @@ export type Settings = {
   outputId: string
   /** null = follow CREATE (light) / JOIN (dark) until you pick one. */
   theme: 'light' | 'dark' | null
+  /** Push-to-talk: the mic only sends while `pttKey` (or the mic button) is held. */
+  pushToTalk: boolean
+  /** Which key, as KeyboardEvent.code ("Space", "KeyV", ...). */
+  pttKey: string
 }
 
 const KEY = 'comms:settings'
-const DEFAULTS: Settings = { micVolume: 100, inputId: '', outputId: '', theme: null }
+const DEFAULTS: Settings = {
+  micVolume: 100,
+  inputId: '',
+  outputId: '',
+  theme: null,
+  pushToTalk: false,
+  pttKey: 'Space',
+}
 
 export function loadSettings(): Settings {
   try {
@@ -24,4 +35,9 @@ export function loadSettings(): Settings {
 
 export function saveSettings(settings: Settings) {
   localStorage.setItem(KEY, JSON.stringify(settings))
+}
+
+/** "KeyV" → "V", "Digit1" → "1", "Space" → "SPACE": how a key is shown on screen. */
+export function keyName(code: string): string {
+  return code.replace(/^Key|^Digit/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase()
 }

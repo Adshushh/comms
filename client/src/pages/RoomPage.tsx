@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import BackButton from '../components/BackButton'
 import type { PeerId } from '../lib/protocol'
 import type { Room } from '../lib/room'
+import { keyName } from '../lib/settings'
 import styles from './RoomPage.module.css'
 
 type Props = {
@@ -15,6 +16,11 @@ type Props = {
   volumes: Readonly<Record<PeerId, number>>
   /** The gear menu's contents (built by App, which owns the settings). */
   settingsPanel: ReactNode
+  /** Push-to-talk key (e.g. "Space"), or null when push-to-talk is off. */
+  pushToTalk: string | null
+  /** Push-to-talk: key or mic button held right now. */
+  talking: boolean
+  onTalk: (talking: boolean) => void
   onToggleMute: () => void
   onLeave: () => void
   onVolume: (id: PeerId, percent: number) => void
@@ -38,6 +44,7 @@ type Person = { id: PeerId; name: string; muted: boolean; isMe: boolean }
 export default function RoomPage(props: Props) {
   const { room, myName, scheme, speaking, volumes } = props
   const isHost = room.hostId === room.myId
+  const ptt = props.pushToTalk
   const people: Person[] = [
     { id: room.myId, name: myName, muted: room.myMuted, isMe: true },
     ...room.peers.map((p) => ({ ...p, isMe: false })),
@@ -165,14 +172,34 @@ export default function RoomPage(props: Props) {
           // Mic in the middle; exit beside it (an empty twin on the left keeps the mic centred).
           <div className={styles.barRow}>
             <span className={styles.barSlot} />
-            <button
-              className={styles.mic}
-              onClick={props.onToggleMute}
-              aria-label={room.myMuted ? 'Unmute' : 'Mute'}
-              aria-pressed={room.myMuted}
-            >
-              <MicIcon off={room.myMuted} />
-            </button>
+            {ptt ? (
+              // Push-to-talk: hold the button (handy on phones, no keyboard).
+              // If you're muted (e.g. by the host), a tap unmutes first.
+              <button
+                className={styles.mic}
+                onClick={room.myMuted ? props.onToggleMute : undefined}
+                onPointerDown={room.myMuted ? undefined : () => props.onTalk(true)}
+                onPointerUp={() => props.onTalk(false)}
+                onPointerLeave={() => props.onTalk(false)}
+                onPointerCancel={() => props.onTalk(false)}
+                onContextMenu={(e) => e.preventDefault()} // long-press menu on phones
+                aria-label={room.myMuted ? 'Unmute' : 'Hold to talk'}
+              >
+                <MicIcon off={room.myMuted || !props.talking} />
+                <span className={styles.micHint}>
+                  {room.myMuted ? 'MUTED' : `HOLD ${keyName(ptt)}`}
+                </span>
+              </button>
+            ) : (
+              <button
+                className={styles.mic}
+                onClick={props.onToggleMute}
+                aria-label={room.myMuted ? 'Unmute' : 'Mute'}
+                aria-pressed={room.myMuted}
+              >
+                <MicIcon off={room.myMuted} />
+              </button>
+            )}
             <button
               className={`${styles.barSlot} ${styles.exit}`}
               onClick={() => {

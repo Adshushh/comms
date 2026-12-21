@@ -424,6 +424,25 @@
   transition: opacity 150ms ease;
 }
 
+/* Push-to-talk: a tiny "HOLD SPACE" under the mic. */
+.mic {
+  position: relative;
+  touch-action: none; /* holding it shouldn't scroll or zoom */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.micHint {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 0.5rem;
+  letter-spacing: 0.18em;
+  opacity: 0.55;
+}
+
 .mic:hover {
   opacity: 0.6;
 }

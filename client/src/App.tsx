@@ -38,6 +38,10 @@ export default function App() {
   const [settings, setSettings] = useState(loadSettings)
   const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [] })
   const [hasMic, setHasMic] = useState(false)
+  // True once the mic and Voice are set up (so the mute effect below re-runs then).
+  const [voiceReady, setVoiceReady] = useState(false)
+  // Push-to-talk: is the key (or the mic button) held down right now?
+  const [talking, setTalking] = useState(false)
   const myIdRef = useRef<PeerId | null>(null)
   // How loud our own mic is right now, for the level bar. useCallback keeps
   // it the same function between renders, so the bar's animation doesn't restart.
@@ -53,10 +57,47 @@ export default function App() {
     return () => navigator.mediaDevices.removeEventListener('devicechange', refresh)
   }, [])
 
+  // Whether the mic actually sends. Muted always wins (also when the host
+  // muted us); with push-to-talk on, it only sends while the key is held.
+  const myMuted = room?.myMuted ?? true
+  const micOff = myMuted || (settings.pushToTalk && !talking)
+  useEffect(() => {
+    voice.current?.setMuted(micOff)
+  }, [micOff, voiceReady])
+
+  // Push-to-talk key: held = talking. Only while in a room with it turned on.
+  const inARoom = room !== null
+  useEffect(() => {
+    if (!inARoom || !settings.pushToTalk) return
+    const key = settings.pttKey
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== key) return
+      e.preventDefault() // e.g. Space shouldn't also press a focused button
+      if (!e.repeat) setTalking(true)
+    }
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== key) return
+      e.preventDefault()
+      setTalking(false)
+    }
+    // Switching to another window while holding the key: stop talking.
+    const stop = () => setTalking(false)
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', stop)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', stop)
+      setTalking(false)
+    }
+  }, [inARoom, settings.pushToTalk, settings.pttKey])
+
   /** Back to the home page, closing the connection, with an optional message. */
   function goHome(message = '') {
     voice.current?.close() // hangs up and turns the mic off
     voice.current = null
+    setVoiceReady(false)
     detector.current?.close()
     detector.current = null
     early.current = []
@@ -107,6 +148,7 @@ export default function App() {
     // Watch what we actually send (after the mic volume), for our own name and the level bar.
     if (voice.current.outgoing) speakingNow.add(myId, voice.current.outgoing)
     if (import.meta.env.DEV) Object.assign(window, { commsVoice: voice.current }) // for testing
+    setVoiceReady(true) // the effect above now sets the mic on/off
 
     for (const { from, data } of early.current.splice(0)) handleSignal(from, data)
     for (const id of callIds) voice.current.call(id).catch((e) => console.warn('call failed', e))
@@ -173,7 +215,6 @@ export default function App() {
           voice.current?.hangUp(msg.id)
           detector.current?.remove(msg.id)
         }
-        if (msg.type === 'force-muted') voice.current?.setMuted(true)
         // Everything else updates the room. `setRoom(fn)` gives us the latest
         // room even if several messages arrive back to back.
         setRoom((current) => current && updateRoom(current, msg))
@@ -235,9 +276,11 @@ export default function App() {
         onKick={(id) => conn.current?.send({ type: 'kick', id })}
         onNewPin={() => conn.current?.send({ type: 'reset-pin' })}
         onLock={(locked) => conn.current?.send({ type: 'lock', locked })}
+        pushToTalk={settings.pushToTalk ? settings.pttKey : null}
+        talking={talking}
+        onTalk={setTalking}
         onToggleMute={() => {
           const muted = !room.myMuted
-          voice.current?.setMuted(muted)
           conn.current?.send({ type: 'mute', muted }) // the server tells everyone else
           setRoom({ ...room, myMuted: muted })
         }}
