@@ -58,7 +58,7 @@
    nowrap stops it wrapping onto two lines while its half shrinks. */
 .label {
   /* Two lines (CREATE / ROOM), a bit smaller than the half's own size. */
-  font-size: clamp(2rem, 6.5vw, 5rem);
+  font-size: clamp(1.75rem, 5.5vw, 4.25rem);
   line-height: 1.1;
   text-align: center;
   margin-right: -0.1em;
