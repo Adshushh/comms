@@ -1,7 +1,7 @@
 <a href="https://squackroom.duckdns.org">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.svg">
-    <img src="docs/banner-light.svg" alt="SQUACK. Voice rooms in the browser. 5 letters. 4 digits. Talk." width="100%">
+    <img src="docs/banner-light.svg" alt="SQUACK" width="100%">
   </picture>
 </a>
 
