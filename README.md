@@ -206,12 +206,6 @@ server/    Rust, tokio + axum    rooms.rs has the room rules, security.rs the li
 deploy/    coturn settings and the deploy script
 ```
 
-## Next
-
-- [ ] Measure how many real calls need the relay
-- [ ] Test on more mobile networks and campus Wi-Fi
-- [ ] "Hide my IP": send everything through the relay
-
 <br>
 
 <div align="center">
