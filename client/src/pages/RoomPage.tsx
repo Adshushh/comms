@@ -59,6 +59,31 @@ export default function RoomPage(props: Props) {
   // If they leave while selected, the panel simply closes.
   const selected = room.peers.find((p) => p.id === selectedId) ?? null
 
+  // Keyboard: M = mute/unmute, E = leave (asks first; LEAVE gets focus, so
+  // E then Enter leaves and Escape cancels). Only while the normal bottom bar
+  // shows, never while typing in a field or with Ctrl/Alt/Cmd, and not when
+  // that key is your push-to-talk key. M does nothing in push-to-talk mode:
+  // holding the key is how you talk there.
+  const barShowing = !selected && !leaving && !props.reconnecting
+  const { onToggleMute } = props
+  useEffect(() => {
+    if (!barShowing) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.code === ptt) return
+      const t = e.target as HTMLElement | null
+      if (t?.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (e.code === 'KeyM' && !ptt) {
+        e.preventDefault()
+        onToggleMute()
+      } else if (e.code === 'KeyE') {
+        e.preventDefault()
+        setLeaving(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [barShowing, ptt, onToggleMute])
+
   // Escape closes the panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -82,7 +107,7 @@ export default function RoomPage(props: Props) {
           </span>
           {isHost && room.pin && (
             <>
-              <span className={styles.small}>PIN {room.pin}</span>
+              <span className={styles.pin}>PIN {room.pin}</span>
               <HostRow
                 code={room.code}
                 pin={room.pin}
@@ -153,7 +178,8 @@ export default function RoomPage(props: Props) {
                 CANCEL
               </button>
               {/* No red allowed: an icon, clear wording and a filled button. */}
-              <button className={`${styles.button} ${styles.fill}`} onClick={props.onLeave}>
+              {/* Focused when the question opens, so Enter leaves (keyboard users). */}
+              <button className={`${styles.button} ${styles.fill}`} onClick={props.onLeave} autoFocus>
                 <span className={styles.buttonIcon}>
                   <ExitIcon />
                 </span>
@@ -201,8 +227,12 @@ export default function RoomPage(props: Props) {
                 onClick={props.onToggleMute}
                 aria-label={room.myMuted ? 'Unmute' : 'Mute'}
                 aria-pressed={room.myMuted}
+                aria-keyshortcuts="M"
               >
                 <MicIcon off={room.myMuted} />
+                <span className={styles.micHint} aria-hidden="true">
+                  M
+                </span>
               </button>
             )}
             <button
@@ -212,8 +242,12 @@ export default function RoomPage(props: Props) {
                 setLeaving(true)
               }}
               aria-label="Leave room"
+              aria-keyshortcuts="E"
             >
               <ExitIcon />
+              <span className={styles.micHint} aria-hidden="true">
+                E
+              </span>
             </button>
           </div>
         )}

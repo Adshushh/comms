@@ -309,6 +309,7 @@
 }
 
 .exit {
+  position: relative; /* for the small "E" under it */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -369,6 +370,13 @@
   font-size: 0.65rem;
   letter-spacing: 0.2em;
   color: color-mix(in srgb, var(--fg) 55%, transparent);
+}
+
+/* The PIN under the code: a little smaller and fainter than the code itself. */
+.pin {
+  font-size: 0.8rem;
+  letter-spacing: 0.25em;
+  color: color-mix(in srgb, var(--fg) 75%, transparent);
 }
 
 /* Host only, under the code: PIN 1234 [NEW] [LOCK] */
