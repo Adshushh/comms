@@ -57,6 +57,8 @@
    would push the word off-centre; the negative margin cancels that out.
    nowrap stops it wrapping onto two lines while its half shrinks. */
 .label {
+  /* Smaller than the half's own size: two words have to fit side by side. */
+  font-size: clamp(1.75rem, 4vw, 4rem);
   margin-right: -0.1em;
   white-space: nowrap;
 }
