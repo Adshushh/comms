@@ -1,15 +1,10 @@
-/* Colours come from --fg / --bg (see index.css). Faded colours are the text
-   colour mixed into the background. */
-
 .room {
-  /* A column: top bar, the names (taking all the space left), bottom bar. */
   display: flex;
   flex-direction: column;
   height: 100dvh;
   overflow: hidden;
 }
 
-/* Between the bars: the names, plus the settings column when it's open. */
 .middle {
   position: relative;
   flex: 1;
@@ -17,8 +12,7 @@
   display: flex;
 }
 
-/* People asking to join (host only): a strip under the top bar, so the names
-   and the mic button stay usable. With several, it scrolls. */
+/* people asking to join */
 .knocks {
   margin: 0;
   padding: 0;
@@ -53,8 +47,7 @@
   gap: 0.6rem;
 }
 
-/* Where the names live. A "container", so names size by its width (cqi):
-   when settings opens beside them, they shrink to fit what's left. */
+/* container so names can size with cqi */
 .stage {
   flex: 1;
   min-width: 0;
@@ -62,7 +55,6 @@
   container-type: inline-size;
 }
 
-/* Settings: a column on the right on wide screens... */
 .side {
   width: 24rem;
   flex-shrink: 0;
@@ -78,7 +70,6 @@
   }
 }
 
-/* ← SETTINGS at the top of the column. */
 .sideTop {
   max-width: 28rem;
   margin: 0 auto;
@@ -90,7 +81,7 @@
   letter-spacing: 0.22em;
 }
 
-/* ...and over the names on a phone, where there's no room beside them. */
+/* on phones it goes over the names */
 @media (max-width: 720px) {
   .side {
     position: absolute;
@@ -103,12 +94,11 @@
   }
 }
 
-/* The names, stacked. */
 .names {
   flex: 1;
   min-height: 0;
   overflow-x: hidden;
-  overflow-y: auto; /* just in case a very short screen can't fit 8 */
+  overflow-y: auto; /* very short screens */
   width: 100%;
   max-width: 48rem;
   margin: 0 auto;
@@ -116,21 +106,19 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  justify-content: safe center; /* "safe": if it ever overflows, scroll from the top */
+  justify-content: safe center; /* scroll from the top if it overflows */
   gap: 0.35em;
-  /* One size for every name, whatever the count: the biggest that lets a
-     12-letter name fit the width AND 8 names fit the height. Max 4.5rem. */
+  /* biggest size where 12 letters fit the width and 8 names fit the height */
   font-size: min(4.5rem, calc((100cqi - 2.5rem) / 12.8), calc((100dvh - 14rem) / 11.5));
 }
 
 .person {
   display: flex;
-  flex-wrap: wrap; /* tags drop under a long name rather than overlap it */
+  flex-wrap: wrap; /* tags go under long names */
   align-items: baseline;
-  column-gap: 1rem; /* tags sit just after the name */
+  column-gap: 1rem;
   opacity: 0.4;
   transition: opacity 150ms ease;
-  /* Someone who just joined fades in. */
   animation: appear 300ms ease both;
 }
 
@@ -142,7 +130,6 @@
   opacity: 0.18;
 }
 
-/* Tapped: full strength, in a swapped-colour box. */
 .selected {
   opacity: 1;
 }
@@ -153,14 +140,13 @@
   border-radius: 0.12em;
 }
 
-/* Other people's names are buttons; they look the same as plain names. */
 .nameButton {
   text-align: left;
 }
 
 .name {
   padding: 0 0.12em;
-  margin-left: -0.12em; /* the padding is for the selected box; keep names lined up */
+  margin-left: -0.12em; /* padding is for the selected box, keep names lined up */
 }
 
 .name {
@@ -180,7 +166,6 @@
   }
 }
 
-/* Top and bottom bars. */
 .bar,
 .controls {
   position: relative;
@@ -190,10 +175,9 @@
   justify-content: center;
 }
 
-/* Top bar: ← (from BackButton) left, room code centre, INVITE right. */
 .bar {
   min-height: 4.75rem;
-  padding: 0.9rem 0; /* the host's version is taller: code, PIN, buttons */
+  padding: 0.9rem 0;
 }
 
 .controls {
@@ -202,7 +186,6 @@
   transition: height 200ms ease;
 }
 
-/* Someone's selected: the bottom bar grows into their controls. */
 .controls.open {
   height: 12rem;
 }
@@ -238,7 +221,7 @@
 
 .volume input {
   flex: 1;
-  accent-color: var(--fg); /* the slider in our colour, not the browser's blue */
+  accent-color: var(--fg);
 }
 
 .volume span:last-child {
@@ -269,20 +252,17 @@
   cursor: default;
 }
 
-/* KICK: can't be red, so a thick outline in full colour instead. */
 .strong {
   border: 2px solid var(--fg);
 }
 
-/* The confirm KICK: swapped colours. */
 .fill {
   background: var(--fg);
   color: var(--bg);
   border-color: var(--fg);
 }
 
-/* Questions and hints in the bar: no default paragraph gaps (the panel's
-   own gap spaces them), and the hint sits close under the question. */
+/* the panel already has a gap */
 .panel p {
   margin: 0;
   text-align: center;
@@ -314,7 +294,6 @@
   font-size: 0.95rem;
 }
 
-/* Code + PIN: as wide as the wider of the two; the other spreads to match. */
 .codeBlock {
   display: inline-flex;
   flex-direction: column;
@@ -322,11 +301,11 @@
   gap: 0.3rem;
 }
 
-/* Each letter its own box, spaced evenly edge to edge (see Spread). */
+/* see Spread */
 .spread {
   display: flex;
   justify-content: space-between;
-  gap: 0.25em; /* the narrowest it gets: the wide letter spacing */
+  gap: 0.25em;
   flex: 1;
 }
 
@@ -339,7 +318,6 @@
   white-space: nowrap;
 }
 
-/* Icon inside a text button (LEAVE). */
 .buttonIcon {
   display: flex;
 }
@@ -354,7 +332,6 @@
   stroke-linejoin: round;
 }
 
-/* Bottom bar: [ mic ] [ exit ], same size, centred together. */
 .barRow {
   display: flex;
   justify-content: center;
@@ -362,7 +339,6 @@
   gap: 1.5rem;
 }
 
-/* Gear, top-right, for everyone. Mirrors the ← on the left. */
 .gear {
   position: absolute;
   top: 1rem;
@@ -393,27 +369,24 @@
   outline: none;
 }
 
-/* Small faded labels: PIN, LOCKED, VOLUME, hints. */
 .small {
   font-size: 0.65rem;
   letter-spacing: 0.2em;
   color: color-mix(in srgb, var(--fg) 55%, transparent);
 }
 
-/* The PIN under the code: a little smaller and fainter than the code itself. */
 .pin {
   display: flex;
   font-size: 0.8rem;
   color: color-mix(in srgb, var(--fg) 75%, transparent);
 }
 
-/* Host only, under the code: PIN 1234 [NEW] [LOCK] */
 .hostRow {
   display: flex;
   align-items: center;
   gap: 0.4rem;
   margin-top: 0.3rem;
-  margin-right: -0.25em; /* undo the code's letter-spacing fix */
+  margin-right: -0.25em; /* undo the letter-spacing fix */
 }
 
 .codeLine {
@@ -422,8 +395,7 @@
   align-items: center;
 }
 
-/* The padlock hangs just right of the code, outside the shared width,
-   so locking doesn't shift the alignment. */
+/* outside the width so locking doesn't move the code */
 .codeLine .lock {
   position: absolute;
   left: calc(100% + 0.4rem);
@@ -447,17 +419,13 @@
   letter-spacing: 0.18em;
 }
 
-/* LOCK switched on: swapped colours. */
 .tinyOn {
   background: var(--fg);
   color: var(--bg);
   border-color: var(--fg);
 }
 
-/* Mic: filled (swapped colours) while live, an outline when muted. */
 .mic {
-  /* Just the icon: a mic, or a mic with a line through it when muted.
-     The button stays 64px so it's easy to hit. */
   width: 64px;
   height: 64px;
   display: flex;
@@ -466,10 +434,10 @@
   transition: opacity 150ms ease;
 }
 
-/* Push-to-talk: a tiny "HOLD SPACE" under the mic. */
+/* push to talk hint */
 .mic {
   position: relative;
-  touch-action: none; /* holding it shouldn't scroll or zoom */
+  touch-action: none; /* no scrolling or zooming while holding */
   user-select: none;
   -webkit-user-select: none;
 }

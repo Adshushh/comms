@@ -1,7 +1,4 @@
-/* Colours come from --fg / --bg (see index.css), so the form looks right on
-   either section. color-mix(... 30%, transparent) = the text colour, faded. */
 .form {
-  /* One text size for every box and the GO button, so they read as a set. */
   --form-text: 1.15rem;
   width: min(320px, 100% - 3rem);
   display: flex;
@@ -16,7 +13,6 @@
   }
 }
 
-/* Fade and slide up slightly when the panel opens. */
 @keyframes appear {
   from {
     opacity: 0;
@@ -32,7 +28,7 @@
   color: var(--fg);
   font-size: var(--form-text);
   letter-spacing: 0.15em;
-  text-indent: 0.15em; /* balances the letter-spacing so text stays centred */
+  text-indent: 0.15em; /* keeps the text centred with letter-spacing */
   text-align: center;
   outline: none;
   transition: border-color 150ms ease;
@@ -50,7 +46,7 @@
   height: 3.5rem;
   margin-top: 0.4rem;
   border-radius: 10px;
-  background: var(--fg); /* the "swapped" colours: main action */
+  background: var(--fg);
   color: var(--bg);
   font-size: var(--form-text);
   letter-spacing: 0.15em;
@@ -66,8 +62,8 @@
 }
 
 .error {
-  min-height: 1.4em; /* reserve the space so the layout doesn't jump */
-  margin: 0; /* not the display font inherited from the half */
+  min-height: 1.4em; /* so the layout doesn't jump */
+  margin: 0;
   letter-spacing: 0.03em;
   font-size: 0.85rem;
   text-align: center;

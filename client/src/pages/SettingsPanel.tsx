@@ -5,25 +5,23 @@ import styles from './SettingsPanel.module.css'
 
 type Props = {
   settings: Settings
-  /** The colours showing right now (the theme setting may still be "follow"). */
   scheme: 'light' | 'dark'
   devices: Devices
   hasMic: boolean
   canPickSpeaker: boolean
-  /** False when there's no relay to hide behind (running locally). */
+  // false when running locally
   canHideIp: boolean
-  /** Your mic's loudness right now, 0–1. */
+  // 0-1
   micLevel: () => number
   onChange: (change: Partial<Settings>) => void
-  /** Do newcomers have to be let in? null = you're not the host, so it's not shown. */
+  // null = not host
   ask: boolean | null
   onAsk: (ask: boolean) => void
 }
 
-/** The gear menu: mic volume (with a level bar), devices, push-to-talk, hide my IP, theme. */
 export default function SettingsPanel(props: Props) {
   const { settings, devices, hasMic, canPickSpeaker } = props
-  const hidden = settings.hideIp ?? props.canHideIp // not chosen = on if possible
+  const hidden = settings.hideIp ?? props.canHideIp // on by default if possible
 
   return (
     <div className={styles.panel}>
@@ -145,7 +143,6 @@ export default function SettingsPanel(props: Props) {
   )
 }
 
-/** A row of choices (DARK | LIGHT, OFF | ON); the chosen one in swapped colours. */
 function Segments(props: { label: string; options: [string, boolean, () => void][] }) {
   return (
     <div className={styles.segments} role="radiogroup" aria-label={props.label}>
@@ -158,17 +155,16 @@ function Segments(props: { label: string; options: [string, boolean, () => void]
   )
 }
 
-/** Shows the push-to-talk key; tap it, then press any key to change it. */
 function KeyPicker(props: { value: string; onChange: (code: string) => void }) {
   const [waiting, setWaiting] = useState(false)
 
   useEffect(() => {
     if (!waiting) return
     const onKey = (e: KeyboardEvent) => {
-      // Catch it first (capture), so nothing else reacts to this key press.
+      // capture, so M or E don't also trigger
       e.preventDefault()
       e.stopPropagation()
-      if (e.code !== 'Escape') props.onChange(e.code) // Escape = keep the old key
+      if (e.code !== 'Escape') props.onChange(e.code) // escape keeps the old key
       setWaiting(false)
     }
     window.addEventListener('keydown', onKey, { capture: true })
@@ -187,10 +183,7 @@ function KeyPicker(props: { value: string; onChange: (code: string) => void }) {
   )
 }
 
-/**
- * A dropdown for mics and speakers. Built by hand (a button and a list)
- * because the browser's own <select> can't be styled to match the app.
- */
+// <select> can't be styled enough so made my own
 function DevicePicker(props: {
   devices: MediaDeviceInfo[]
   value: string
@@ -200,17 +193,17 @@ function DevicePicker(props: {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
 
-  // The browser lists its own "default" entry too; our DEFAULT already covers it.
+  // browser has its own default entry, skip it
   const options = [
     { id: '', label: 'DEFAULT' },
     ...props.devices
       .filter((d) => d.deviceId !== 'default')
       .map((d) => ({ id: d.deviceId, label: tidyLabel(d.label) })),
   ]
-  // A saved device that's unplugged now shows as DEFAULT.
+  // unplugged = default
   const current = options.find((o) => o.id === props.value) ?? options[0]
 
-  // Tapping anywhere outside closes it.
+  // tap outside to close
   useEffect(() => {
     if (!open) return
     const onDown = (e: PointerEvent) => {
@@ -230,7 +223,7 @@ function DevicePicker(props: {
       ref={box}
       className={styles.picker}
       onKeyDown={(e) => {
-        // Escape closes just the list, not the whole settings menu.
+        // close the list, not the whole menu
         if (e.key === 'Escape' && open) {
           e.stopPropagation()
           setOpen(false)
@@ -269,22 +262,18 @@ function DevicePicker(props: {
   )
 }
 
-/** "Built-in Audio Analog Stereo (046d:0825)" → "BUILT-IN AUDIO ANALOG STEREO". */
+// remove the (046d:0825) part
 function tidyLabel(label: string): string {
   return label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '').toUpperCase()
 }
 
-/**
- * A bar showing how loud your mic is. It updates every screen frame by
- * changing the bar's width directly, rather than re-drawing the whole panel
- * through React 60 times a second.
- */
+// changes the width directly, 60 react renders a second is too much
 function LevelBar({ level }: { level: () => number }) {
   const fill = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     let frame = 0
     const tick = () => {
-      // Speech is quiet in raw numbers (~0.01–0.2), so scale it up to fill the bar.
+      // speech is only around 0.01-0.2
       const width = Math.min(100, Math.sqrt(level()) * 180)
       if (fill.current) fill.current.style.width = `${width}%`
       frame = requestAnimationFrame(tick)

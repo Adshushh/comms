@@ -1,12 +1,9 @@
 import { useEffect } from 'react'
-// Same look as the "already in another tab" screen.
 import styles from './TabClash.module.css'
 
-/** You have the right PIN, but the host has to let you in. */
 export default function WaitingScreen(props: { code: string; onCancel: () => void }) {
   const { onCancel } = props
 
-  // Escape = cancel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCancel()
     window.addEventListener('keydown', onKey)
@@ -32,7 +29,6 @@ export default function WaitingScreen(props: { code: string; onCancel: () => voi
   )
 }
 
-/** A closed door. */
 function KnockIcon() {
   return (
     <svg className={styles.icon} viewBox="0 0 24 24" aria-hidden="true">

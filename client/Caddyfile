@@ -1,53 +1,36 @@
-# Which site to serve. Default ":80" = plain http on any name (your laptop).
-# On the server SITE_ADDRESS is the domain (e.g. squackroom.duckdns.org): Caddy
-# then gets a free HTTPS certificate from Let's Encrypt by itself, renews it,
-# and redirects http:// to https://.
+# SITE_ADDRESS is the domain on the server, caddy gets the certificate by itself
 {$SITE_ADDRESS::80} {
-	# Security headers: rules the browser enforces for our pages.
 	header {
-		# Only load code, styles, fonts and images from this site, and only
-		# connect back to it. If someone ever managed to inject a script, the
-		# browser would refuse to run it. frame-ancestors: no other site may
-		# show ours inside its own page (tricking people into clicking KICK).
-		# wss:// is spelled out because older Safari doesn't count it as 'self'.
-		# (Voice isn't covered by this: WebRTC goes its own way.)
+		# only load stuff from our own site, and don't let other sites put us in an iframe.
+		# wss is written out because old safari needs it
 		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' wss://{host}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-		# Always use https:// here for the next year, even for a typed http://.
-		# (Browsers ignore this on plain http, so it doesn't affect localhost.)
+		# always https for a year
 		Strict-Transport-Security "max-age=31536000"
-		# Trust the declared file type; never guess that something is a script.
 		X-Content-Type-Options "nosniff"
-		# Don't tell other sites which address (room code) people came from.
+		# don't leak the room code to other sites
 		Referrer-Policy "no-referrer"
-		# The page may use the microphone, and none of these.
 		Permissions-Policy "microphone=(self), camera=(), geolocation=(), display-capture=(), payment=(), usb=()"
 	}
 
-	# The live connection (/ws) goes to the server box.
 	handle /ws {
 		reverse_proxy server:8080
 	}
 
-	# The app's code and styles. Vite puts a fingerprint of the contents in
-	# each name (index-3f9a1c.js), so a file never changes once published:
-	# browsers may keep it for a year. A missing one is a real 404, not the
-	# app page (the browser would try to run HTML as JavaScript).
+	# file names change with every build so they can be cached for a year.
+	# missing ones should 404, not return index.html
 	handle /assets/* {
 		root * /srv
-		# Only files that exist: a 404 must not be remembered for a year.
+		# don't cache 404s
 		@exists file
 		header @exists Cache-Control "public, max-age=31536000, immutable"
 		file_server
 	}
 
-	# Everything else: the app's page, the icon and so on.
 	handle {
 		root * /srv
-		# "Check with the server before using your copy": after a deploy,
-		# everyone gets the new page (which points at the new assets) at once.
+		# so people get the new version after a deploy
 		header Cache-Control "no-cache"
-		# Invite links like /KXMRP aren't real files:
-		# send the app's page, and React reads the code from the address.
+		# invite links like /KXMRP
 		try_files {path} /index.html
 		file_server
 	}

@@ -5,15 +5,13 @@ type Props = {
   code: string
   onUseHere: () => void
   onCancel: () => void
-  /** Only in local development (so two tabs can test voice). */
+  // dev only
   onJoinAnyway?: () => void
 }
 
-/** "You're already in this room in another tab": use it here, or cancel. */
 export default function TabClash(props: Props) {
   const { onCancel } = props
 
-  // Escape = cancel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCancel()
     window.addEventListener('keydown', onKey)
@@ -47,7 +45,6 @@ export default function TabClash(props: Props) {
   )
 }
 
-/** Two overlapping windows: "another tab". */
 function TabsIcon() {
   return (
     <svg className={styles.icon} viewBox="0 0 24 24" aria-hidden="true">

@@ -1,4 +1,3 @@
-/* The gear menu, in the column beside the names. */
 .panel {
   max-width: 28rem;
   margin: 0 auto;
@@ -7,7 +6,6 @@
   flex-direction: column;
 }
 
-/* Each setting, with a thin line between them. */
 .section {
   display: flex;
   flex-direction: column;
@@ -71,7 +69,6 @@
   cursor: default;
 }
 
-/* Mic / speaker dropdown: a button, and a list that opens under it. */
 .picker {
   position: relative;
 }
@@ -101,7 +98,6 @@
   cursor: default;
 }
 
-/* Long device names end in "…" instead of wrapping. */
 .pickerText {
   flex: 1;
   min-width: 0;
@@ -164,14 +160,12 @@
   background: color-mix(in srgb, var(--fg) 10%, transparent);
 }
 
-/* The one in use: swapped colours. */
 .list .chosen,
 .list .chosen:hover {
   background: var(--fg);
   color: var(--bg);
 }
 
-/* DARK | LIGHT: the chosen one in swapped colours. */
 .segments {
   display: flex;
   border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent);

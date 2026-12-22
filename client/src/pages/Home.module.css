@@ -1,30 +1,25 @@
-/* A ".module.css" file: Vite renames these classes so they can't clash with
-   any other file's classes. In the component you use them as styles.half.
-   The colours come from the global "light" / "dark" classes in index.css. */
-
 .home {
-  position: relative; /* so .notice can sit at its bottom edge */
+  position: relative;
   display: flex;
-  /* dvh = "dynamic viewport height": on phones it accounts for the browser's
-     address bar sliding in and out, unlike plain vh. */
+  /* dvh because of the address bar on phones */
   height: 100dvh;
 }
 
 .half {
-  position: relative; /* so the ← button sits in this half's corner */
+  position: relative;
   flex: 1 1 0;
-  min-width: 0; /* allow shrinking all the way to nothing */
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: clamp(2.5rem, 8vw, 6rem); /* scales with screen width, within limits */
+  font-size: clamp(2.5rem, 8vw, 6rem);
   letter-spacing: 0.1em;
   transition: flex-grow 300ms ease;
 }
 
-/* One half is open: it takes the whole screen, the other shrinks to nothing. */
+/* open half fills the screen */
 .opened .half {
   flex-grow: 0;
 }
@@ -33,7 +28,6 @@
   flex-grow: 1;
 }
 
-/* Before a half is opened, a button fills it so the whole half is tappable. */
 .fill {
   width: 100%;
   height: 100%;
@@ -46,18 +40,15 @@
   outline: none;
 }
 
-/* Mouse users: the half you point at grows a little (only before opening). */
+/* mouse only */
 @media (hover: hover) {
   .home:not(.opened) .half:hover {
     flex-grow: 1.15;
   }
 }
 
-/* The word itself. letter-spacing also adds space after the last letter, which
-   would push the word off-centre; the negative margin cancels that out.
-   nowrap stops it wrapping onto two lines while its half shrinks. */
+/* negative margin cancels the letter-spacing after the last letter */
 .label {
-  /* Two lines (CREATE / ROOM), a bit smaller than the half's own size. */
   font-size: clamp(1.75rem, 5.5vw, 4.25rem);
   line-height: 1.1;
   text-align: center;
@@ -65,9 +56,7 @@
   white-space: nowrap;
 }
 
-/* A message across the bottom of the page. It spans both halves, so it uses
-   mix-blend-mode: difference, which shows it black over the white half and
-   white over the black half. Still only two colours. */
+/* difference = black on the white half, white on the black half */
 .notice {
   position: absolute;
   left: 0;
@@ -78,17 +67,16 @@
   font-size: 1rem;
   color: var(--white);
   mix-blend-mode: difference;
-  pointer-events: none; /* taps go through to the halves */
+  pointer-events: none;
 }
 
-/* Phones (narrow screens): stack the halves top and bottom. */
+/* phones */
 @media (max-width: 640px) {
   .home {
     flex-direction: column;
   }
 }
 
-/* People who've asked their OS for less motion get no animations. */
 @media (prefers-reduced-motion: reduce) {
   .half {
     transition: none;

@@ -1,15 +1,10 @@
-// The username, remembered in the browser between visits.
-
 import { readStored, store } from './storage'
 
 const KEY = 'squack:name'
-/** Same limit the server enforces. */
+// same as the server
 export const MAX_NAME_LENGTH = 12
 
-/**
- * Usernames are letters A-Z and digits 0-9 only, in capitals: "ad esh!" → "ADESH".
- * The server applies the same rule, so this just shows people the result as they type.
- */
+// A-Z and 0-9 only, server does the same
 export function cleanName(raw: string): string {
   return raw
     .toUpperCase()
@@ -17,12 +12,10 @@ export function cleanName(raw: string): string {
     .slice(0, MAX_NAME_LENGTH)
 }
 
-/** The username used last time, or '' on a first visit. */
 export function loadName(): string {
   return cleanName(readStored(KEY) ?? '')
 }
 
-/** Remember the username for next time (localStorage survives closing the tab). */
 export function saveName(name: string) {
   store(KEY, cleanName(name))
 }

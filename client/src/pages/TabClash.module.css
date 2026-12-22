@@ -1,4 +1,3 @@
-/* Covers the whole screen, on top of the join form. */
 .screen {
   position: fixed;
   inset: 0;
@@ -40,14 +39,14 @@
   margin: 0;
   font-size: 0.85rem;
   letter-spacing: 0.35em;
-  margin-right: -0.35em; /* letter-spacing adds space after the last letter */
+  margin-right: -0.35em; /* cancels the letter-spacing */
   opacity: 0.55;
 }
 
 .title {
   margin: 0;
   font-size: 1.25rem;
-  font-weight: normal; /* the font is already heavy */
+  font-weight: normal;
   line-height: 1.35;
   letter-spacing: 0.08em;
 }
@@ -76,7 +75,6 @@
   letter-spacing: 0.16em;
 }
 
-/* The main choice: swapped colours. */
 .fill {
   border-color: var(--fg);
   background: var(--fg);

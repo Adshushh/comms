@@ -18,82 +18,65 @@ import WaitingScreen from './pages/WaitingScreen'
 
 type JoinMsg = Extract<ClientMsg, { type: 'join' }>
 
-/** Top-level component: owns the server connection and shows home or room. */
 export default function App() {
   const [room, setRoom] = useState<Room | null>(null)
-  // The room keeps the colours of the half you came from:
-  // CREATE (off-white) → "light", JOIN (black) → "dark".
+  // create = light, join = dark
   const [scheme, setScheme] = useState<'light' | 'dark'>('dark')
   const [myName, setMyName] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  // A join that's waiting on "already in this room in another tab?".
+  // set when this room is already open in another tab
   const [clash, setClash] = useState<JoinMsg | null>(null)
-  // The room whose host has to let us in, while we wait for the answer.
+  // waiting for the host to let us in
   const [waitingFor, setWaitingFor] = useState<string | null>(null)
   const askedFor = useRef('')
-  // Opened from an invite link? Used once: after you've been in the room,
-  // going home shows the normal CREATE / JOIN page.
   const [invite, setInvite] = useState(INVITE)
-  // Reloaded while in a room: this tab's seat, to take straight back (see
-  // lib/resume.ts). Read once; an invite link in the address bar wins.
+  // seat saved before a reload. invite links win over it
   const [resume, setResume] = useState(() => (INVITE ? null : loadSeat()))
-  // useRef holds a value that isn't drawn on screen, so changing it doesn't
-  // re-render. Good for the connection object itself.
   const conn = useRef<Connection | null>(null)
-  // Whether we've made it into a room on this connection. A ref, not state,
-  // because the message handler needs the current value right away.
+  // ref because the message handler needs the latest value
   const inRoom = useRef(false)
-  // Goes up each time voice starts or stops. startVoice waits for the mic
-  // popup; if this changed meanwhile, that mic belongs to a room we've left.
+  // goes up when voice starts or stops, so a slow mic popup can't start
+  // voice in a room we already left
   const voiceRun = useRef(0)
-  // Voice: the audio lines to everyone, and who's talking.
   const voice = useRef<Voice | null>(null)
   const detector = useRef<SpeakingDetector | null>(null)
-  // Setup messages that arrive while we're still waiting for the mic.
+  // signals that came in before the mic was ready
   const early = useRef<{ from: PeerId; data: SignalData }[]>([])
   const [speaking, setSpeaking] = useState<ReadonlySet<PeerId>>(new Set())
-  // How loud each person is for you, in % (missing = 100).
+  // % per person, missing = 100
   const [volumes, setVolumes] = useState<Record<PeerId, number>>({})
-  // The gear menu's settings (remembered in this browser), plus what it lists.
   const [settings, setSettings] = useState(loadSettings)
   const [canHideIp, setCanHideIp] = useState(true)
   const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [] })
   const [hasMic, setHasMic] = useState(false)
-  // True once the mic and Voice are set up (so the mute effect below re-runs then).
   const [voiceReady, setVoiceReady] = useState(false)
-  // Push-to-talk: is the key (or the mic button) held down right now?
   const [talking, setTalking] = useState(false)
   const myIdRef = useRef<PeerId | null>(null)
-  // Our seat: the room code, our rejoin ticket, and our name. Used to get
-  // back in after a dropped connection, or to hand the seat to another tab.
+  // used to get back in after a drop or move to another tab
   const seat = useRef<{ code: string; ticket: string } | null>(null)
   const myNameRef = useRef('')
-  // Connection dropped, trying to get back in (shown in the room).
   const [reconnecting, setReconnecting] = useState(false)
   const rejoining = useRef(false)
-  // How loud our own mic is right now, for the level bar. useCallback keeps
-  // it the same function between renders, so the bar's animation doesn't restart.
+  // useCallback so the level bar doesn't restart every render
   const micLevel = useCallback(() => {
     const id = myIdRef.current
     return id === null ? 0 : (detector.current?.level(id) ?? 0)
   }, [])
 
-  // Remember our seat in this tab, so a reload can take it back.
   useEffect(() => {
     const s = seat.current
     if (room && s) saveSeat({ ...s, name: myNameRef.current, scheme })
   }, [room, scheme])
 
-  // After a reload: rejoin with the saved ticket (no PIN, same name and host
-  // role). A ref guard, because React runs mount effects twice in dev.
+  // take the seat back after a reload. the ref is there because react runs
+  // effects twice in dev
   const resumeStarted = useRef(false)
   useEffect(() => {
     if (!resume || resumeStarted.current) return
     resumeStarted.current = true
     void (async () => {
-      // Another tab already in that room (e.g. a duplicated tab, which copies
-      // sessionStorage): don't take its seat behind its back.
+      // duplicated tabs copy sessionStorage too, so check first
       if (await inRoomElsewhere(resume.code)) {
         clearSeat()
         setResume(null)
@@ -105,13 +88,12 @@ export default function App() {
       rejoining.current = true
       void connect({ type: 'rejoin', code: resume.code, ticket: resume.ticket })
     })()
-    // Runs once, at start-up.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Keep the mic/speaker lists fresh when a headset is plugged in or out.
+  // headset plugged in or out
   useEffect(() => {
-    // No mediaDevices on plain-http pages (browsers hide the mic API there).
+    // undefined on plain http
     const media = navigator.mediaDevices
     if (!media) return
     const refresh = () => void listDevices().then(setDevices)
@@ -119,18 +101,15 @@ export default function App() {
     return () => media.removeEventListener('devicechange', refresh)
   }, [])
 
-  // Whether the mic actually sends. Muted always wins (also when the host
-  // muted us); with push-to-talk on, it only sends while the key is held.
+  // mute always wins over push to talk
   const myMuted = room?.myMuted ?? true
   const micOff = myMuted || (settings.pushToTalk && !talking)
   useEffect(() => {
     voice.current?.setMuted(micOff)
   }, [micOff, voiceReady])
 
-  // Push-to-talk: holding the key (or the mic button) is a clear "I want to
-  // talk", so if you're muted (by yourself or the host) it unmutes you first.
-  // With no mic there's nothing to send, so it stays a no-op.
-  // Refs, so the key listener below always sees the latest values.
+  // holding to talk also unmutes you.
+  // refs so the key listener sees the latest values
   const mutedRef = useRef(myMuted)
   const hasMicRef = useRef(hasMic)
   useEffect(() => {
@@ -140,20 +119,19 @@ export default function App() {
   const talk = useCallback((on: boolean) => {
     if (on && mutedRef.current && hasMicRef.current) {
       mutedRef.current = false
-      conn.current?.send({ type: 'mute', muted: false }) // the server tells everyone else
+      conn.current?.send({ type: 'mute', muted: false })
       setRoom((r) => r && { ...r, myMuted: false })
     }
     setTalking(on)
   }, [])
 
-  // Push-to-talk key: held = talking. Only while in a room with it turned on.
   const inARoom = room !== null
   useEffect(() => {
     if (!inARoom || !settings.pushToTalk) return
     const key = settings.pttKey
     const down = (e: KeyboardEvent) => {
       if (e.code !== key) return
-      e.preventDefault() // e.g. Space shouldn't also press a focused button
+      e.preventDefault() // space would press the focused button
       if (!e.repeat) talk(true)
     }
     const up = (e: KeyboardEvent) => {
@@ -161,7 +139,7 @@ export default function App() {
       e.preventDefault()
       talk(false)
     }
-    // Switching to another window while holding the key: stop talking.
+    // window lost focus while holding the key
     const stop = () => talk(false)
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
@@ -174,10 +152,9 @@ export default function App() {
     }
   }, [inARoom, settings.pushToTalk, settings.pttKey, talk])
 
-  /** Back to the home page, closing the connection, with an optional message. */
   function goHome(message = '') {
     voiceRun.current++
-    voice.current?.close() // hangs up and turns the mic off
+    voice.current?.close()
     voice.current = null
     setVoiceReady(false)
     detector.current?.close()
@@ -200,30 +177,26 @@ export default function App() {
     setError(message)
   }
 
-  /**
-   * Once the server has let us in: ask for the mic (only now, so a wrong PIN
-   * never shows the popup), then call everyone already in the room.
-   */
+  // ask for the mic only after getting in, so a wrong pin never shows the popup
   async function startVoice(myId: PeerId, iceServers: IceServer[], callIds: PeerId[]) {
-    // Read straight from storage: this runs inside an older closure, so the
-    // `settings` state here could be out of date.
+    // settings state can be old in here
     const saved = loadSettings()
     const run = ++voiceRun.current
     const mic = await getMic(saved.inputId)
     if (run !== voiceRun.current) {
-      // Left (or left and entered another room) while the mic popup was open.
+      // left while the popup was open
       for (const t of mic?.getTracks() ?? []) t.stop()
       return
     }
     if (!mic) {
-      // No mic, or permission refused: stay in and listen, shown as muted.
+      // no mic, just listen
       conn.current?.send({ type: 'mute', muted: true })
       setRoom((r) => r && { ...r, myMuted: true })
     }
 
     setHasMic(!!mic)
     myIdRef.current = myId
-    void listDevices().then(setDevices) // names are visible now that we have permission
+    void listDevices().then(setDevices) // names only show up after permission
 
     const speakingNow = new SpeakingDetector(setSpeaking)
     detector.current = speakingNow
@@ -237,11 +210,10 @@ export default function App() {
     )
     voice.current.setMicVolume(saved.micVolume)
     if (saved.outputId) voice.current.setOutput(saved.outputId).catch(() => {})
-    // Watch what we actually send (after the mic volume), for our own name and the level bar.
     if (voice.current.outgoing) speakingNow.add(myId, voice.current.outgoing)
     if (import.meta.env.DEV) Object.assign(window, { squackVoice: voice.current }) // for testing
     setCanHideIp(voice.current.canHideIp)
-    setVoiceReady(true) // the effect above now sets the mic on/off
+    setVoiceReady(true)
 
     for (const { from, data } of early.current.splice(0)) handleSignal(from, data)
     for (const id of callIds) voice.current.call(id).catch((e) => console.warn('call failed', e))
@@ -249,20 +221,18 @@ export default function App() {
 
   function handleSignal(from: PeerId, data: SignalData) {
     if (!voice.current) {
-      early.current.push({ from, data }) // still waiting for the mic
+      early.current.push({ from, data })
       return
     }
     voice.current.handleSignal(from, data).catch((e) => console.warn('signal failed', e))
   }
 
-  /** Remember our seat, and tell the other tabs we're in this room. */
   function claimRoom(code: string, ticket: string) {
     seat.current = { code, ticket }
     setInvite(null)
     setTabRoom(code, { ticket, name: myNameRef.current })
   }
 
-  /** The connection dropped. In a room: try to get back in. Otherwise: home. */
   function lost() {
     conn.current = null
     console.info('squack: connection to the server dropped at', new Date().toLocaleTimeString())
@@ -270,29 +240,21 @@ export default function App() {
     else goHome('Connection lost')
   }
 
-  /**
-   * Keep trying to reconnect, then rejoin with our ticket. The server holds
-   * our seat for 60 s and is the one who says when it's gone (an error reply).
-   * Voice lines go peer to peer, so they may keep working the whole time.
-   *
-   * Counts attempts rather than watching the clock: Chrome may run timers in
-   * a background tab only once a minute, and a clock-based limit would then
-   * give up after a single real try. Showing the tab again, or the network
-   * coming back, cuts the wait short (retryPause).
-   */
+  // server keeps our seat for 60s. count tries instead of time because chrome
+  // slows down timers in background tabs
   async function reconnect(mySeat: { code: string; ticket: string }) {
     rejoining.current = true
     setReconnecting(true)
-    // 40 tries, 1.5 s apart = 60 s in a tab that isn't throttled.
+    // about 60s
     for (let attempt = 0; attempt < 40 && inRoom.current; attempt++) {
       try {
         const c = await openConnection(handleMessage, lost)
-        if (!inRoom.current) return c.close() // left meanwhile
+        if (!inRoom.current) return c.close() // left while connecting
         conn.current = c
         c.send({ type: 'rejoin', code: mySeat.code, ticket: mySeat.ticket })
-        return // the reply ("joined" or an error) arrives as a message
+        return
       } catch {
-        await retryPause(1500) // server unreachable: wait, retry
+        await retryPause(1500)
       }
     }
     if (inRoom.current) goHome('Connection lost')
@@ -312,17 +274,17 @@ export default function App() {
           peers: [],
           myMuted: false,
           locked: false,
-          ask: loadSettings().askToJoin, // what we asked for in `create`
+          ask: loadSettings().askToJoin,
           knocks: [],
         })
         setBusy(false)
-        void startVoice(msg.id, msg.iceServers, []) // nobody to call yet
+        void startVoice(msg.id, msg.iceServers, [])
         break
       case 'joined':
         inRoom.current = true
         claimRoom(msg.code, msg.ticket)
         if (voice.current) {
-          // Back after a dropped connection: same seat, voice already running.
+          // back after a drop, voice is still running
           rejoining.current = false
           setReconnecting(false)
           setRoom(
@@ -333,7 +295,7 @@ export default function App() {
                 peers: msg.peers,
                 locked: msg.locked,
                 ask: msg.ask,
-                knocks: [], // if we're host, the server sends them again
+                knocks: [], // server sends these again if we're host
                 myMuted: msg.muted,
               },
           )
@@ -341,17 +303,16 @@ export default function App() {
           voice.current.rejoined(ids, msg.iceServers)
           break
         }
-        // After a reload we came in through rejoin: keep the room's colours.
         if (resume) setScheme(resume.scheme)
         else setScheme(loadSettings().theme ?? 'dark')
         rejoining.current = false
-        setReconnecting(false) // dropped while the mic popup was still open
+        setReconnecting(false)
         setResume(null)
         setRoom({
           code: msg.code,
           myId: msg.id,
           hostId: msg.hostId,
-          pin: null, // the host gets it in a pin-reset (only after a rejoin)
+          pin: null, // host gets it in pin-reset
           peers: msg.peers,
           myMuted: msg.muted,
           locked: msg.locked,
@@ -360,7 +321,7 @@ export default function App() {
         })
         setWaitingFor(null)
         setBusy(false)
-        // We're the newcomer, so we call everyone already here.
+        // newcomer calls everyone
         void startVoice(
           msg.id,
           msg.iceServers,
@@ -375,10 +336,7 @@ export default function App() {
         handleSignal(msg.from, msg.data as SignalData)
         break
       case 'error':
-        // Errors during create/join send you back to try again. (Once in a
-        // room, errors only come from host actions; those come later.)
-        // Rejoining and told "slow down" (busy shared network): that isn't
-        // "your seat is gone", so wait a moment and try again.
+        // rate limited doesn't mean the seat is gone, so wait and retry
         if (rejoining.current && inRoom.current && msg.error === 'RATE_LIMITED' && seat.current) {
           const mySeat = seat.current
           conn.current?.close()
@@ -388,7 +346,7 @@ export default function App() {
             if (inRoom.current) void reconnect(mySeat)
           })
         }
-        // Couldn't rejoin (away too long, so the seat is gone).
+        // seat is gone
         else if (rejoining.current)
           goHome(inRoom.current ? 'Connection lost' : "Couldn't get back into the room")
         else if (!inRoom.current) goHome(ERROR_TEXT[msg.error])
@@ -405,43 +363,36 @@ export default function App() {
           detector.current?.remove(msg.id)
         }
         if (msg.type === 'knock') voice.current?.knock()
-        // Everything else updates the room. `setRoom(fn)` gives us the latest
-        // room even if several messages arrive back to back.
         setRoom((current) => current && updateRoom(current, msg))
     }
   }
 
-  /** GO was pressed: create, or join (after checking other tabs). */
   async function start(first: ClientMsg & { name: string }) {
-    saveName(first.name) // remembered for next time
+    saveName(first.name)
     setMyName(cleanName(first.name))
     myNameRef.current = cleanName(first.name)
     setBusy(true)
     setError('')
     if (first.type === 'join' && (await inRoomElsewhere(first.code.toUpperCase()))) {
       setBusy(false)
-      setClash(first) // ask: use it here, or cancel?
+      setClash(first)
       return
     }
     void connect(first)
   }
 
-  /**
-   * "Use here": take the other tab's seat with its ticket (the server then
-   * sends that tab home). If it has gone meanwhile, just join normally.
-   */
+  // take over the other tab's seat, or join normally if it's gone
   async function moveHere(first: JoinMsg) {
     setClash(null)
     setBusy(true)
     const code = first.code.toUpperCase()
     const theirs = await takeSeat(code)
     if (!theirs) return void connect(first)
-    setMyName(theirs.name) // the seat keeps its name
+    setMyName(theirs.name)
     myNameRef.current = theirs.name
     void connect({ type: 'rejoin', code, ticket: theirs.ticket })
   }
 
-  /** Connect to the server and send the first message (create or join). */
   async function connect(first: ClientMsg) {
     if (first.type === 'join') askedFor.current = first.code.toUpperCase()
     try {
@@ -452,7 +403,6 @@ export default function App() {
     }
   }
 
-  /** A change from the gear menu: remember it and apply it straight away. */
   function changeSettings(change: Partial<Settings>) {
     const next = { ...settings, ...change }
     setSettings(next)
@@ -482,11 +432,11 @@ export default function App() {
             canHideIp={canHideIp}
             micLevel={micLevel}
             onChange={changeSettings}
-            // Host only: others don't get to choose.
+            // host only
             ask={room.hostId === room.myId ? room.ask : null}
             onAsk={(ask) => {
               conn.current?.send({ type: 'set-ask', ask })
-              changeSettings({ askToJoin: ask }) // the same for your next room
+              changeSettings({ askToJoin: ask }) // remember for the next room
             }}
           />
         }
@@ -494,7 +444,7 @@ export default function App() {
           voice.current?.setVolume(id, percent)
           setVolumes((v) => ({ ...v, [id]: percent }))
         }}
-        // Host actions: the server checks they really come from the host.
+        // server checks that it's really the host
         onForceMute={(id) => conn.current?.send({ type: 'force-mute', id })}
         onKick={(id) => conn.current?.send({ type: 'kick', id })}
         onNewPin={() => conn.current?.send({ type: 'reset-pin' })}
@@ -506,7 +456,7 @@ export default function App() {
         onTalk={talk}
         onToggleMute={() => {
           const muted = !room.myMuted
-          conn.current?.send({ type: 'mute', muted }) // the server tells everyone else
+          conn.current?.send({ type: 'mute', muted })
           setRoom({ ...room, myMuted: muted })
         }}
         onLeave={() => {
@@ -517,8 +467,7 @@ export default function App() {
     )
   }
 
-  // Getting back into the room after a reload: a blank moment, not a flash
-  // of the home page.
+  // don't flash the home page while rejoining
   if (resume) return null
 
   return (
@@ -532,13 +481,13 @@ export default function App() {
         invite={invite}
       />
       {waitingFor && <WaitingScreen code={waitingFor} onCancel={() => goHome()} />}
-      {/* Shown over the join form, so CANCEL leaves the form as it was. */}
+      {/* on top of the form so cancel keeps what you typed */}
       {clash && (
         <TabClash
           code={clash.code.toUpperCase()}
           onUseHere={() => moveHere(clash)}
           onCancel={() => setClash(null)}
-          // Local testing only: two tabs in one room is how voice gets tested.
+          // two tabs in one room for testing voice
           onJoinAnyway={
             import.meta.env.DEV
               ? () => {

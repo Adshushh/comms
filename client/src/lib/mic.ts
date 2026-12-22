@@ -1,23 +1,14 @@
-/**
- * Ask the browser for a microphone. This is what shows the "Allow
- * microphone?" popup, so it's only called once the server has accepted the
- * code and PIN.
- *
- * `deviceId` picks a specific mic ('' = the default one). Returns the live
- * audio stream, or null if there's no mic or the user said no (they can still
- * listen).
- */
+// shows the mic popup. null = no mic or they said no
 export async function getMic(deviceId = ''): Promise<MediaStream | null> {
   try {
-    // Missing on plain-http pages: the try/catch turns that into "no mic".
+    // mediaDevices doesn't exist on plain http, catch handles it
     return await navigator.mediaDevices.getUserMedia({
       audio: {
-        // "ideal": use that mic if it's still plugged in, otherwise any.
+        // falls back to any mic if this one is unplugged
         deviceId: deviceId ? { ideal: deviceId } : undefined,
-        // Built into the browser, on by default in most, but we say so:
-        echoCancellation: true, // don't send back what your speakers play
-        noiseSuppression: true, // cut fans, keyboards, background hum
-        autoGainControl: true, // even out loud and quiet voices
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
       },
     })
   } catch {
@@ -27,12 +18,9 @@ export async function getMic(deviceId = ''): Promise<MediaStream | null> {
 
 export type Devices = { inputs: MediaDeviceInfo[]; outputs: MediaDeviceInfo[] }
 
-/**
- * The mics and speakers this computer has. Browsers only give their names
- * after mic permission is granted; before that the list is nearly empty.
- */
+// names are empty until mic permission is given
 export async function listDevices(): Promise<Devices> {
-  // Browsers hide the whole mic API on plain-http pages (not localhost).
+  // not there on plain http
   if (!navigator.mediaDevices) return { inputs: [], outputs: [] }
   const all = await navigator.mediaDevices.enumerateDevices()
   return {
@@ -41,5 +29,5 @@ export async function listDevices(): Promise<Devices> {
   }
 }
 
-/** Choosing the speaker needs AudioContext.setSinkId: Chrome and Edge, not Safari or Firefox yet. */
+// not in safari or firefox yet
 export const canPickSpeaker = 'setSinkId' in AudioContext.prototype

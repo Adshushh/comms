@@ -1,26 +1,17 @@
-// Stops you being in the same room twice from one browser (two tabs = you'd
-// hear yourself echo back). The server can't tell two tabs from two people,
-// so the tabs sort it out among themselves.
-//
-// BroadcastChannel is a message channel between tabs of the same site in the
-// same browser: anything one tab posts, every other tab receives. Nothing
-// leaves the browser.
-//
-// Moving the room to a new tab: the old tab hands over its rejoin ticket and
-// the new tab rejoins with it. The server then tells the old tab "replaced",
-// and it goes back home. The seat (name, host) moves without ever being
-// empty, so a room with one person in it isn't deleted on the way.
+// stops the same room being open in two tabs (you'd hear yourself).
+// the server can't tell tabs apart from people, so the tabs talk to each other.
+// when moving to a new tab, the old one gives its ticket and the new one rejoins
+// with it. that way the room is never empty in between.
 
-/** What the old tab hands over: enough to take its seat. */
 export type Seat = { ticket: string; name: string }
 
 type TabMsg =
-  | { type: 'who'; code: string } //  "is anyone in room CODE?"
-  | { type: 'here'; code: string } // "yes, me"
-  | { type: 'take'; code: string } // "I'd like your seat"
-  | ({ type: 'seat'; code: string } & Seat) // "here's my ticket"
+  | { type: 'who'; code: string } // anyone in this room?
+  | { type: 'here'; code: string } // yes
+  | { type: 'take'; code: string } // give me your seat
+  | ({ type: 'seat'; code: string } & Seat) // here's the ticket
 
-// Older browsers without it, or with site storage blocked, skip the check.
+// null if not supported or blocked
 const channel = openChannel()
 
 function openChannel(): BroadcastChannel | null {
@@ -31,7 +22,6 @@ function openChannel(): BroadcastChannel | null {
   }
 }
 
-/** The room this tab is in, and its seat. */
 let current: ({ code: string } & Seat) | null = null
 
 channel?.addEventListener('message', (e: MessageEvent<TabMsg>) => {
@@ -41,12 +31,11 @@ channel?.addEventListener('message', (e: MessageEvent<TabMsg>) => {
   if (msg.type === 'take') channel.postMessage({ type: 'seat', ...current })
 })
 
-/** Call when this tab enters a room (with its seat), and with null when it leaves. */
 export function setTabRoom(code: string | null, seat?: Seat) {
   current = code && seat ? { code, ...seat } : null
 }
 
-/** Post a question and wait up to `ms` for the first matching answer. */
+// first matching answer, or null after ms
 function ask<T>(question: TabMsg, answer: (msg: TabMsg) => T | null, ms: number) {
   return new Promise<T | null>((resolve) => {
     if (!channel) return resolve(null)
@@ -65,13 +54,11 @@ function ask<T>(question: TabMsg, answer: (msg: TabMsg) => T | null, ms: number)
   })
 }
 
-/** Is another tab of this browser in room `code`? (Tabs answer in a few ms.) */
 export async function inRoomElsewhere(code: string): Promise<boolean> {
   const found = await ask({ type: 'who', code }, (m) => (m.type === 'here' && m.code === code) || null, 250)
   return found === true
 }
 
-/** Get the other tab's seat in room `code`, to rejoin with. Null if it's gone. */
 export function takeSeat(code: string): Promise<Seat | null> {
   return ask(
     { type: 'take', code },

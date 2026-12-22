@@ -3,38 +3,30 @@ import type { Invite } from '../lib/invite'
 import { MAX_NAME_LENGTH, cleanName, loadName } from '../lib/name'
 import styles from './Form.module.css'
 
-/** Room codes use A-Z without I and O (they look like 1 and 0). */
+// no I or O
 const NOT_CODE_LETTER = /[^A-HJ-NP-Z]/g
 const CODE_LENGTH = 5
 const PIN_LENGTH = 4
 
 type Props = {
   busy: boolean
-  /** Error from the server, e.g. "Wrong PIN". */
   serverError: string
-  /** Called when the user edits a field, to clear the server error. */
   onEdit: () => void
   onJoin: (code: string, pin: string, name: string) => void
   onClose: () => void
-  /** Opened from an invite link: code (and maybe PIN) already filled in. */
   invite?: Invite | null
 }
 
-/** The open JOIN panel: room code, PIN, your username and a GO button. */
 export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose, invite }: Props) {
-  // useState = a value React remembers between renders; changing it
-  // (setCode) re-draws the component with the new value.
   const [code, setCode] = useState(invite?.code ?? '')
   const [pin, setPin] = useState(invite?.pin ?? '')
-  const [name, setName] = useState(loadName) // the name used last time
+  const [name, setName] = useState(loadName)
   const [error, setError] = useState('')
-  // useRef = a handle to a real <input>, so we can move focus to it.
   const pinInput = useRef<HTMLInputElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
   const goButton = useRef<HTMLButtonElement>(null)
 
-  // From an invite link: start at the first thing still missing. With
-  // everything filled in, that's GO: one tap (or Enter) and you're in.
+  // focus the first empty field, or GO if everything is filled
   useEffect(() => {
     if (!invite) return
     if (!invite.pin) pinInput.current?.focus()
@@ -43,7 +35,6 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose, i
   }, [invite])
 
   function changeCode(raw: string) {
-    // Keep only letters a code can contain, uppercased, max 5.
     const clean = raw.toUpperCase().replace(NOT_CODE_LETTER, '').slice(0, CODE_LENGTH)
     setCode(clean)
     setError('')
@@ -52,7 +43,7 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose, i
   }
 
   function changePin(raw: string) {
-    const clean = raw.replace(/\D/g, '').slice(0, PIN_LENGTH) // \D = "not a digit"
+    const clean = raw.replace(/\D/g, '').slice(0, PIN_LENGTH)
     setPin(clean)
     setError('')
     onEdit()
@@ -60,7 +51,7 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose, i
   }
 
   function submit(e: FormEvent) {
-    e.preventDefault() // stop the browser's default "reload the page" on submit
+    e.preventDefault()
     if (busy) return
     if (code.length !== CODE_LENGTH) return setError('Enter the 5-letter room code')
     if (pin.length !== PIN_LENGTH) return setError('Enter the 4-digit PIN')
@@ -92,7 +83,7 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose, i
         onChange={(e) => changePin(e.target.value)}
         placeholder="PIN"
         aria-label="PIN"
-        inputMode="numeric" // phones show the number pad
+        inputMode="numeric" // number pad on phones
         autoComplete="off"
       />
       <input
@@ -100,7 +91,7 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose, i
         className={styles.input}
         value={name}
         onChange={(e) => {
-          setName(cleanName(e.target.value)) // uppercase, A-Z and 0-9 only
+          setName(cleanName(e.target.value))
           setError('')
           onEdit()
         }}
@@ -115,7 +106,6 @@ export default function JoinForm({ busy, serverError, onEdit, onJoin, onClose, i
       <button ref={goButton} type="submit" className={styles.go}>
         {busy ? '…' : 'GO'}
       </button>
-      {/* role="alert" makes screen readers announce the error. */}
       <p className={styles.error} role="alert">
         {error || serverError}
       </p>

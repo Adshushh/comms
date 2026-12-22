@@ -1,12 +1,6 @@
-// Reloading the page shouldn't throw you out of the room.
-//
-// When a page reloads, its WebSocket just closes (no LEAVE), so the server
-// keeps the seat for 60 seconds, the same as for a dropped connection. If the
-// new page still has the rejoin ticket, it can take the seat straight back.
-//
-// sessionStorage is like localStorage but per tab: it survives a reload, and
-// it's gone when the tab is closed. So closing the tab still leaves the room
-// (after 60 s), and a different tab never picks up this tab's seat.
+// stay in the room after a reload. the server keeps the seat for 60s,
+// so save the ticket and rejoin with it.
+// sessionStorage because it's per tab and goes away when the tab closes
 
 const KEY = 'squack:seat'
 
@@ -14,7 +8,6 @@ export type SavedSeat = {
   code: string
   ticket: string
   name: string
-  /** The room's colours, so the room looks the same after the reload. */
   scheme: 'light' | 'dark'
 }
 
@@ -22,7 +15,7 @@ export function saveSeat(seat: SavedSeat) {
   try {
     sessionStorage.setItem(KEY, JSON.stringify(seat))
   } catch {
-    // Storage off (some private modes): reload just won't keep you in.
+    // storage blocked, reload just won't rejoin
   }
 }
 

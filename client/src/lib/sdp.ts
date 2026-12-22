@@ -1,10 +1,5 @@
-/**
- * Adjust the other side's call description (SDP: plain text, one setting per
- * line) before the browser uses it. It describes what they'd like to receive,
- * so changing it changes what we send them.
- */
+// changes the other side's sdp, which decides what we send them
 export function tuneForVoice(sdp: string, bitrate: number): string {
-  // "a=rtpmap:111 opus/48000/2": Opus, the voice codec, is number 111 here.
   const opus = /^a=rtpmap:(\d+) opus\//im.exec(sdp)?.[1]
   const lines = sdp.split('\r\n').filter((line) => !isProbing(line))
   return lines
@@ -16,12 +11,8 @@ export function tuneForVoice(sdp: string, bitrate: number): string {
     .join('\r\n')
 }
 
-/**
- * Lines that turn on bandwidth probing. When packets get lost, Chrome sends
- * empty filler packets to find out how much the network can take. Video needs
- * that; our voice always uses the same small amount, so it's only waste, and
- * on a bad network it came to several times the voice itself.
- */
+// chrome sends filler packets to test the network when it sees loss.
+// useless for voice and it used 5x the data
 function isProbing(line: string): boolean {
   return (
     /^a=rtcp-fb:\S+ (transport-cc|goog-remb)$/.test(line) ||

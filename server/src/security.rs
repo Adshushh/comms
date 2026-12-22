@@ -1,11 +1,5 @@
-//! Abuse protection: wrong-PIN lockout and a per-IP rate limit.
-//!
-//! A 4-digit PIN only has 10,000 options, so without limits a script could
-//! try them all in seconds. With 5 tries per 5 minutes it would take days,
-//! and the rate limit stops anyone sweeping through room codes.
-//!
-//! Every function takes `now` as an argument instead of reading the clock
-//! itself, so tests can pretend time has passed.
+// pin lockout and rate limits. 4 digits is only 10000 options.
+// now is passed in so the tests can fake time
 
 use crate::protocol::ErrorCode;
 use std::collections::HashMap;
@@ -15,11 +9,9 @@ use std::time::{Duration, Instant};
 
 const MAX_WRONG_PINS: u32 = 5;
 const LOCKOUT: Duration = Duration::from_secs(5 * 60);
-/// Create + join attempts allowed per IP in each window. Generous, because a
-/// whole college often shares one public IP.
+// high because colleges share one ip
 const MAX_ATTEMPTS: u32 = 120;
-/// How many of them may fail (no such room, wrong PIN). This is the limit that
-/// stops guessing, so it's much lower: people joining normally rarely fail.
+// this is the one that stops guessing
 const MAX_FAILURES: u32 = 20;
 const WINDOW: Duration = Duration::from_secs(60);
 
@@ -37,13 +29,12 @@ struct Attempts {
 
 #[derive(Default)]
 struct Inner {
-    /// Keyed by (IP, room code): a lockout only blocks that one room.
+    // per room, so other rooms still work
     wrong_pins: HashMap<(IpAddr, String), WrongPins>,
     attempts: HashMap<IpAddr, Attempts>,
 }
 
 impl Inner {
-    /// This minute's counts for `ip`, starting from zero in a new minute.
     fn attempts_of(&mut self, ip: IpAddr, now: Instant) -> &mut Attempts {
         let fresh = Attempts {
             window_start: now,
@@ -66,8 +57,6 @@ pub struct Guard {
 }
 
 impl Guard {
-    /// Count one create or join attempt from `ip`.
-    /// Fails with `RATE_LIMITED` if they've made too many this minute.
     pub fn allow_attempt(&self, ip: IpAddr, now: Instant) -> Result<(), ErrorCode> {
         let mut inner = self.inner.lock().unwrap();
         let a = inner.attempts_of(ip, now);
@@ -79,15 +68,12 @@ impl Guard {
         }
     }
 
-    /// Note that an attempt failed in a way a guesser's would: no such room,
-    /// wrong PIN or wrong ticket.
     pub fn record_failure(&self, ip: IpAddr, now: Instant) {
         let mut inner = self.inner.lock().unwrap();
         let a = inner.attempts_of(ip, now);
         a.failures = a.failures.saturating_add(1);
     }
 
-    /// Fails with `LOCKED` if `ip` is locked out of room `code`.
     pub fn check_locked(&self, ip: IpAddr, code: &str, now: Instant) -> Result<(), ErrorCode> {
         let inner = self.inner.lock().unwrap();
         match inner.wrong_pins.get(&(ip, code.to_string())) {
@@ -96,7 +82,6 @@ impl Guard {
         }
     }
 
-    /// Note a wrong PIN. The 5th one starts a lockout.
     pub fn record_wrong_pin(&self, ip: IpAddr, code: &str, now: Instant) {
         let mut inner = self.inner.lock().unwrap();
         let w = inner
@@ -108,7 +93,7 @@ impl Guard {
                 last: now,
             });
         if w.locked_until.is_some_and(|until| now >= until) {
-            // An old lockout ran out: start counting from zero again.
+            // old lockout is over
             w.count = 0;
             w.locked_until = None;
         }
@@ -119,8 +104,7 @@ impl Guard {
         }
     }
 
-    /// Forget entries that no longer matter, so memory doesn't grow forever.
-    /// Called once a minute from a background task.
+    // runs every minute
     pub fn prune(&self, now: Instant) {
         let mut inner = self.inner.lock().unwrap();
         inner
@@ -150,9 +134,8 @@ mod tests {
 
         guard.record_wrong_pin(IP, "KXMRP", t);
         assert_eq!(guard.check_locked(IP, "KXMRP", t), Err(ErrorCode::Locked));
-        // Other rooms are unaffected.
+        // other rooms still work
         assert_eq!(guard.check_locked(IP, "ABCDE", t), Ok(()));
-        // Unlocked again after 5 minutes.
         assert_eq!(guard.check_locked(IP, "KXMRP", t + LOCKOUT), Ok(()));
     }
 
@@ -164,7 +147,7 @@ mod tests {
             assert_eq!(guard.allow_attempt(IP, t), Ok(()));
         }
         assert_eq!(guard.allow_attempt(IP, t), Err(ErrorCode::RateLimited));
-        assert_eq!(guard.allow_attempt(IP, t + WINDOW), Ok(())); // next minute
+        assert_eq!(guard.allow_attempt(IP, t + WINDOW), Ok(()));
     }
 
     #[test]
@@ -176,7 +159,7 @@ mod tests {
             guard.record_failure(IP, t);
         }
         assert_eq!(guard.allow_attempt(IP, t), Err(ErrorCode::RateLimited));
-        assert_eq!(guard.allow_attempt(IP, t + WINDOW), Ok(())); // next minute
+        assert_eq!(guard.allow_attempt(IP, t + WINDOW), Ok(()));
     }
 
     #[test]

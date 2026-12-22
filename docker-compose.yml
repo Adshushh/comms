@@ -1,48 +1,38 @@
 name: squack
-# The whole app: two boxes on one private network.
 services:
-  # The Rust signaling server. No "ports:", so it's only reachable
-  # from inside this network (through Caddy), not from the internet.
+  # no ports, only caddy can reach it
   server:
     build: ./server
     restart: unless-stopped
     environment:
       TRUST_PROXY: "1"
-      # Our coturn (from .env on the server). Unset = public STUN, no relay.
+      # from .env. empty = no relay
       TURN_SECRET: ${TURN_SECRET:-}
       TURN_HOST: ${TURN_HOST:-}
-      # Cloudflare's relay, used before coturn. Unset = coturn only.
+      # optional, used before coturn
       CF_TURN_KEY_ID: ${CF_TURN_KEY_ID:-}
       CF_TURN_KEY_TOKEN: ${CF_TURN_KEY_TOKEN:-}
 
-  # Caddy: serves the website and passes /ws on to "server".
-  # Settings come from a .env file next to this one (never committed);
-  # without it you get the laptop defaults below.
   web:
     build: ./client
     environment:
-      # ":80" = plain http; a domain name = HTTPS with an automatic certificate.
+      # :80 = http, a domain = https
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
     ports:
-      - "${WEB_PORT:-8000}:80"     # http (also used by Let's Encrypt to check the domain)
-      - "${HTTPS_PORT:-8443}:443"  # https
+      - "${WEB_PORT:-8000}:80"
+      - "${HTTPS_PORT:-8443}:443"
     volumes:
-      # Caddy keeps its certificates in /data. A volume survives rebuilds, so a
-      # deploy doesn't ask Let's Encrypt for a new certificate (they rate-limit).
+      # keep the certificates or let's encrypt rate limits us
       - caddy_data:/data
     depends_on:
       - server
     restart: unless-stopped
 
-  # coturn: STUN + TURN relay for calls that can't connect directly.
-  # Optional (a "profile"): it only starts where .env has COMPOSE_PROFILES=turn,
-  # i.e. on the server, not on your laptop or in CI.
+  # only runs if COMPOSE_PROFILES=turn, so not on my laptop
   turn:
     image: coturn/coturn:4.19.2-alpine
     profiles: [turn]
-    # Uses the machine's network directly: a relay needs a whole range of
-    # ports and must see real addresses, which Docker's port mapping gets in
-    # the way of. Only the ports opened in the AWS firewall are reachable.
+    # needs a lot of ports and the real addresses
     network_mode: host
     volumes:
       - ./deploy/turnserver.conf:/etc/coturn/turnserver.conf:ro
@@ -51,11 +41,9 @@ services:
       - /etc/coturn/turnserver.conf
       - --static-auth-secret=${TURN_SECRET:-}
       - --realm=${TURN_HOST:-localhost}
-      # AWS gives the machine a private address and translates it to the
-      # public one outside, so coturn has to be told: "public/private".
+      # public/private, aws needs both
       - --external-ip=${TURN_EXTERNAL_IP:-127.0.0.1}
     restart: unless-stopped
 
-# Storage that lives outside the containers.
 volumes:
   caddy_data:

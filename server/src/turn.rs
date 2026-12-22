@@ -1,21 +1,8 @@
-//! STUN/TURN servers for the browsers (`iceServers` in `created` / `joined`).
-//!
-//! With `TURN_SECRET` and `TURN_HOST` set, everyone gets our own coturn: STUN
-//! (to learn their public address) and TURN (a relay for when no direct path
-//! works). TURN needs a login, but a password in the web page would be public,
-//! so we use coturn's `use-auth-secret` scheme instead: coturn and this server
-//! share a secret, and each login is made on the spot:
-//!
-//! - username = "<expiry unix time>:<random id>"
-//! - password = base64(HMAC-SHA1(secret, username))
-//!
-//! coturn recomputes the password with the same secret and refuses expired
-//! usernames, so a leaked login stops working by itself.
-//!
-//! Cloudflare's relay goes first when it's set up (see `cloudflare.rs`).
-//!
-//! Without any of those settings (your laptop, the tests) it falls back to Google's
-//! public STUN server and there is no relay.
+// stun/turn servers we give to the browser.
+// logins are made with coturn's use-auth-secret:
+//   username = expiry:random id
+//   password = base64(hmac-sha1(secret, username))
+// no TURN_SECRET/TURN_HOST = google stun and no relay
 
 use crate::protocol::IceServer;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -25,21 +12,17 @@ use sha1::Sha1;
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// How long a login works. Long enough for a long evening in one room: coturn
-/// also checks it when a running relay is refreshed.
+// coturn checks this again when a call refreshes
 const LOGIN_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// coturn's port for both STUN and TURN.
 const PORT: u16 = 3478;
 
 pub struct TurnConfig {
     secret: String,
-    /// The name browsers use to reach coturn, e.g. "squackroom.duckdns.org".
     host: String,
 }
 
 impl TurnConfig {
-    /// Reads `TURN_SECRET` and `TURN_HOST`; None unless both are set.
     pub fn from_env() -> Option<Self> {
         let secret = std::env::var("TURN_SECRET")
             .ok()
@@ -49,15 +32,12 @@ impl TurnConfig {
     }
 }
 
-/// Set once at startup by `init`; read by `ice_servers`.
 static CONFIG: OnceLock<Option<TurnConfig>> = OnceLock::new();
 
-/// Read the settings once, at startup. Returns whether TURN is on.
 pub fn init() -> bool {
     CONFIG.get_or_init(TurnConfig::from_env).is_some()
 }
 
-/// The `iceServers` to hand a browser that just entered a room.
 pub fn ice_servers() -> Vec<IceServer> {
     if let Some(servers) = crate::cloudflare::ice_servers() {
         return servers;
@@ -70,7 +50,6 @@ pub fn ice_servers() -> Vec<IceServer> {
     )
 }
 
-/// The testable part: everything comes in as arguments.
 fn ice_servers_with(config: Option<&TurnConfig>, now: SystemTime, user_id: &str) -> Vec<IceServer> {
     let Some(config) = config else {
         return vec![IceServer {
@@ -80,8 +59,7 @@ fn ice_servers_with(config: Option<&TurnConfig>, now: SystemTime, user_id: &str)
         }];
     };
     let expiry = now.duration_since(UNIX_EPOCH).unwrap_or_default() + LOGIN_LIFETIME;
-    // A random id per login, so coturn's per-user limits apply to one person
-    // rather than to everyone at once.
+    // random id so coturn's per user limit is per person
     let username = format!("{}:{user_id}", expiry.as_secs());
     let credential = password(&config.secret, &username);
     let host = &config.host;
@@ -92,7 +70,7 @@ fn ice_servers_with(config: Option<&TurnConfig>, now: SystemTime, user_id: &str)
             credential: None,
         },
         IceServer {
-            // UDP first (best for audio); TCP for networks that block UDP.
+            // tcp for networks that block udp
             urls: vec![
                 format!("turn:{host}:{PORT}?transport=udp"),
                 format!("turn:{host}:{PORT}?transport=tcp"),
@@ -103,7 +81,6 @@ fn ice_servers_with(config: Option<&TurnConfig>, now: SystemTime, user_id: &str)
     ]
 }
 
-/// base64(HMAC-SHA1(secret, username)), the password coturn expects.
 fn password(secret: &str, username: &str) -> String {
     let mut mac =
         Hmac::<Sha1>::new_from_slice(secret.as_bytes()).expect("HMAC takes any key length");
@@ -124,7 +101,7 @@ mod tests {
 
     #[test]
     fn password_matches_coturn() {
-        // Worked out separately with Python's hmac module.
+        // checked with python's hmac
         assert_eq!(
             password("north", "1700000000:ab12cd34"),
             "eGPxNSAtUtqO/s3hGGhTa4CrcQM="

@@ -4,16 +4,13 @@ import styles from './Form.module.css'
 
 type Props = {
   busy: boolean
-  /** Error from the server, e.g. "Can't reach the server". */
   serverError: string
   onEdit: () => void
   onCreate: (name: string) => void
   onClose: () => void
 }
 
-/** The open CREATE panel: your username and a GO button that makes the room. */
 export default function CreateForm({ busy, serverError, onEdit, onCreate, onClose }: Props) {
-  // Start with the name used last time (empty on a first visit).
   const [name, setName] = useState(loadName)
   const [error, setError] = useState('')
 
@@ -34,7 +31,7 @@ export default function CreateForm({ busy, serverError, onEdit, onCreate, onClos
         className={styles.input}
         value={name}
         onChange={(e) => {
-          setName(cleanName(e.target.value)) // uppercase, A-Z and 0-9 only
+          setName(cleanName(e.target.value))
           setError('')
           onEdit()
         }}

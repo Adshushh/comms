@@ -1,9 +1,5 @@
 import styles from './BackButton.module.css'
 
-/**
- * A small ← in the top-left corner. Takes the colour of the text around it.
- * `inline` puts it in the normal flow instead (e.g. at the top of a panel).
- */
 export default function BackButton(props: { onClick: () => void; inline?: boolean }) {
   return (
     <button

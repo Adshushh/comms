@@ -1,36 +1,24 @@
-//! Limits that stop one person overloading the server ("denial of service"):
-//! too many open connections, connections that never join a room, and
-//! flooding messages.
-//!
-//! These don't stop a big attack from thousands of machines (nothing on one
-//! small server can), but one person with one script can't knock it over.
+// basic limits so one person can't take the server down
 
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Open connections allowed from one IP at once. Generous, because a whole
-/// college or office often shares one public IP.
+// high because a whole college can be behind one ip
 pub const MAX_CONNS_PER_IP: usize = 150;
-/// A connection that isn't in a room for this long is closed. The website
-/// only connects when you press GO, so real users never sit idle.
+// the site only connects after GO so nobody real sits idle
 pub const LOBBY_TIMEOUT: Duration = Duration::from_secs(30);
-/// Message speed limit per connection: a burst of this many...
+// messages per connection. joining a full room sends around 80 at once
 const BURST: f64 = 200.0;
-/// ...refilling at this many per second. Joining a full room sends ~80
-/// setup messages at once, well inside the burst.
 const PER_SECOND: f64 = 50.0;
 
-/// Counts open connections per IP.
 #[derive(Default)]
 pub struct ConnLimit {
     open: Mutex<HashMap<IpAddr, usize>>,
 }
 
 impl ConnLimit {
-    /// Reserve a connection slot for `ip`, or `None` if it already has the
-    /// maximum. The slot frees itself when dropped (when the connection ends).
     pub fn try_open(self: &Arc<Self>, ip: IpAddr) -> Option<ConnSlot> {
         let mut open = self.open.lock().unwrap();
         let count = open.entry(ip).or_insert(0);
@@ -50,9 +38,7 @@ impl ConnLimit {
     }
 }
 
-/// One reserved connection. `Drop` runs automatically when it goes out of
-/// scope (like Python's `with` block ending), however the connection ended,
-/// so the count can never leak.
+// frees the slot when dropped
 pub struct ConnSlot {
     limit: Arc<ConnLimit>,
     ip: IpAddr,
@@ -64,15 +50,13 @@ impl Drop for ConnSlot {
         if let Some(count) = open.get_mut(&self.ip) {
             *count -= 1;
             if *count == 0 {
-                open.remove(&self.ip); // don't keep empty entries forever
+                open.remove(&self.ip);
             }
         }
     }
 }
 
-/// A "token bucket": the bucket holds up to BURST tokens and refills at
-/// PER_SECOND. Each message costs one token; an empty bucket means the
-/// client is flooding.
+// token bucket
 pub struct MessageBudget {
     tokens: f64,
     last: Instant,
@@ -86,7 +70,6 @@ impl MessageBudget {
         }
     }
 
-    /// Spend one token. `false` if there are none left.
     pub fn take(&mut self, now: Instant) -> bool {
         let elapsed = now.duration_since(self.last).as_secs_f64();
         self.tokens = (self.tokens + elapsed * PER_SECOND).min(BURST);
@@ -116,7 +99,7 @@ mod tests {
         assert!(limit.try_open(ip).is_none(), "one too many");
         assert!(limit.try_open(other).is_some(), "other IPs aren't affected");
 
-        drop(slots); // all those connections close
+        drop(slots);
         assert_eq!(limit.open_for(ip), 0);
         assert!(limit.try_open(ip).is_some());
     }
@@ -125,13 +108,10 @@ mod tests {
     fn message_budget_allows_bursts_but_not_floods() {
         let t0 = Instant::now();
         let mut budget = MessageBudget::new(t0);
-        // A burst of setup messages (joining a full room) is fine.
         for _ in 0..BURST as usize {
             assert!(budget.take(t0));
         }
-        // Keep going without pause: refused.
         assert!(!budget.take(t0));
-        // A second later it has refilled a bit.
         let t1 = t0 + Duration::from_secs(1);
         for _ in 0..PER_SECOND as usize {
             assert!(budget.take(t1));

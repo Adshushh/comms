@@ -1,25 +1,15 @@
-//! The JSON messages that travel over the WebSocket.
-//!
-//! `serde` generates the JSON <-> Rust conversion from these type definitions,
-//! so the protocol is described in exactly one place. The attributes control
-//! the JSON shape:
-//!   - `tag = "type"` puts the variant name in a `"type"` field:
-//!     `{"type":"join", ...}` (an "internally tagged" enum).
-//!   - `rename_all = "kebab-case"` maps `ResetPin` -> `"reset-pin"`.
-//!   - `rename_all_fields = "camelCase"` maps `host_id` -> `"hostId"`.
+// all the json messages. client/src/lib/protocol.ts has to match this
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
 use std::fmt;
 
-/// Each connection gets a numeric id, unique for the server's lifetime.
 pub type PeerId = u64;
 
-/// A room PIN. Wrapped in its own type (a "newtype") so its `Debug` output is
-/// redacted: logging a whole message can never leak a PIN by accident.
+// own type so the pin never gets printed in logs
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)] // in JSON it's just the plain string
+#[serde(transparent)]
 pub struct Pin(pub String);
 
 impl fmt::Debug for Pin {
@@ -28,9 +18,7 @@ impl fmt::Debug for Pin {
     }
 }
 
-/// A secret that lets you take your seat back after a dropped connection
-/// (or move it to another tab) without the PIN. Like a coat-check ticket:
-/// whoever shows it gets the seat. Redacted in logs, like the PIN.
+// lets you back into your seat without the pin
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Ticket(pub String);
@@ -41,7 +29,6 @@ impl fmt::Debug for Ticket {
     }
 }
 
-/// Messages the browser sends to the server.
 #[derive(Debug, Deserialize)]
 #[serde(
     tag = "type",
@@ -52,7 +39,6 @@ pub enum ClientMsg {
     Create {
         #[serde(default)]
         name: String,
-        /// Start with "ask to join" on (see `SetAsk`).
         #[serde(default)]
         ask: bool,
     },
@@ -62,8 +48,7 @@ pub enum ClientMsg {
         #[serde(default)]
         name: String,
     },
-    /// WebRTC setup data (`{sdp}` or `{candidate}`) for one other peer.
-    /// The server never looks inside `data`; it only relays it.
+    // we never look inside data, just pass it on
     Signal {
         to: PeerId,
         data: Value,
@@ -74,25 +59,24 @@ pub enum ClientMsg {
     Kick {
         id: PeerId,
     },
-    /// Host only: mute someone for the whole room. Only they can unmute.
+    // host only, they have to unmute themselves
     ForceMute {
         id: PeerId,
     },
     ResetPin,
-    /// Host only: stop (or allow) new people joining, even with the PIN.
+    // host only
     Lock {
         locked: bool,
     },
-    /// Host only: must newcomers with the right PIN be let in by the host?
+    // host only
     SetAsk {
         ask: bool,
     },
-    /// Host only: let someone who's waiting in, or turn them away.
+    // host only
     AnswerKnock {
         id: PeerId,
         allow: bool,
     },
-    /// Take your seat back (same id, name and host status) with your ticket.
     Rejoin {
         code: String,
         ticket: Ticket,
@@ -100,8 +84,6 @@ pub enum ClientMsg {
     Leave,
 }
 
-/// Messages the server sends to the browser.
-/// `Clone` so one message can be copied into several people's outboxes.
 #[derive(Debug, Clone, Serialize)]
 #[serde(
     tag = "type",
@@ -113,11 +95,10 @@ pub enum ServerMsg {
         code: String,
         pin: Pin,
         id: PeerId,
-        /// The creator needs these too, to connect to people who join later.
         ice_servers: Vec<IceServer>,
         ticket: Ticket,
     },
-    /// Reply to `join`, and to `rejoin` (then `muted` and `locked` may be true).
+    // reply to join and rejoin
     Joined {
         code: String,
         id: PeerId,
@@ -125,21 +106,17 @@ pub enum ServerMsg {
         peers: Vec<PeerInfo>,
         ice_servers: Vec<IceServer>,
         ticket: Ticket,
-        /// Your own mute state (it's kept across a rejoin).
         muted: bool,
         locked: bool,
         ask: bool,
     },
-    /// Reply to `join` when the host has to let you in first. Later comes
-    /// `joined`, or an error. Says nothing about the room or who's in it.
+    // host has to approve. doesn't say anything about the room
     Waiting,
-    /// To the host: someone with the right PIN is asking to join.
+    // sent to the host
     Knock {
         id: PeerId,
         name: String,
     },
-    /// To the host: that person is no longer waiting (let in, turned away,
-    /// or gave up).
     KnockGone {
         id: PeerId,
     },
@@ -157,9 +134,7 @@ pub enum ServerMsg {
         id: PeerId,
         muted: bool,
     },
-    /// `RawValue` = JSON kept as plain text. While a message waits in an
-    /// outbox it takes no more memory than its length; as a parsed `Value`,
-    /// a list like `[0,0,0,...]` would take 16 times that.
+    // RawValue because a parsed Value uses way more memory
     Signal {
         from: PeerId,
         data: Box<RawValue>,
@@ -171,18 +146,14 @@ pub enum ServerMsg {
         pin: Pin,
     },
     Kicked,
-    /// Sent to someone the host muted, so their browser turns the mic off.
     ForceMuted,
-    /// The host locked or unlocked the room. Sent to everyone in it.
     RoomLocked {
         locked: bool,
     },
-    /// The host turned "ask to join" on or off. Sent to everyone in the room.
     RoomAsk {
         ask: bool,
     },
-    /// Your seat was taken over with your ticket (you opened the room in
-    /// another tab). This connection is no longer in the room.
+    // room was opened in another tab
     Replaced,
 }
 
@@ -193,8 +164,7 @@ pub struct PeerInfo {
     pub muted: bool,
 }
 
-/// Same shape as the browser's `RTCIceServer`, so the client can pass it
-/// straight to `new RTCPeerConnection({ iceServers })`.
+// same shape as RTCIceServer
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IceServer {
     pub urls: Vec<String>,
@@ -209,22 +179,18 @@ pub struct IceServer {
 pub enum ErrorCode {
     NotFound,
     BadPin,
-    /// The host turned you away.
     Refused,
-    /// You asked to join and the host didn't answer in time.
     NoAnswer,
-    /// Too many wrong PINs from this address: wait a few minutes.
+    // too many wrong pins
     Locked,
-    /// The host locked the room: nobody new can join.
+    // host locked the room
     LockedRoom,
-    /// Someone in the room already has this username.
     NameTaken,
     Full,
     RateLimited,
     BadRequest,
 }
 
-// `cargo test` compiles and runs this module; normal builds skip it.
 #[cfg(test)]
 mod tests {
     use super::*;

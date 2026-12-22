@@ -6,23 +6,17 @@ import JoinForm from './JoinForm'
 import styles from './Home.module.css'
 
 type Props = {
-  /** True while waiting for the server; buttons ignore taps meanwhile. */
   busy: boolean
-  /** A message from the last attempt, e.g. "Wrong PIN". Empty if none. */
   error: string
   onClearError: () => void
   onCreate: (name: string) => void
   onJoin: (code: string, pin: string, name: string) => void
-  /** Opened from an invite link: start with JOIN open and filled in. */
+  // start with join open
   invite: Invite | null
 }
 
 type Section = 'create' | 'join'
 
-/**
- * The home page: two halves, CREATE and JOIN. Tapping one makes it fill the
- * screen in its own colour, with a ← in the corner to go back.
- */
 export default function Home({ busy, error, onClearError, onCreate, onJoin, invite }: Props) {
   const [open, setOpen] = useState<Section | null>(invite ? 'join' : null)
 
@@ -31,7 +25,6 @@ export default function Home({ busy, error, onClearError, onCreate, onJoin, invi
     onClearError()
   }
 
-  /** Class names for one half: its colour scheme, plus "active" if open. */
   const halfClass = (section: Section, scheme: string) =>
     `${styles.half} ${scheme} ${open === section ? styles.active : ''}`
 
@@ -90,7 +83,7 @@ export default function Home({ busy, error, onClearError, onCreate, onJoin, invi
         )}
       </section>
 
-      {/* Messages from a room you were in, e.g. "Connection lost". */}
+      {/* like "Connection lost" */}
       {!open && error && (
         <p className={styles.notice} role="alert">
           {error}

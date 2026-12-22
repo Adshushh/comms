@@ -1,14 +1,6 @@
-/**
- * A volume knob, 0–200%, that never crackles.
- *
- * Digital sound has a ceiling. Turn someone who's already loud up to 200% and
- * the tops of the waves are cut off flat ("clipping"), which sounds harsh. So
- * above 100% the sound also goes through a limiter: quiet parts get louder as
- * asked, loud parts are held just under the ceiling. It looks 6 ms ahead to
- * do that, so at 100% and below it's left out and costs no delay.
- */
+// 0-200% volume. above 100% it goes through a limiter so loud voices don't crackle.
+// the limiter adds 6ms so it's skipped at 100% and below
 export class Volume {
-  /** Plug the sound in here. */
   readonly input: GainNode
   private limiter: DynamicsCompressorNode
   private trim: GainNode
@@ -30,7 +22,6 @@ export class Volume {
     this.input.connect(output)
   }
 
-  /** 1 = as it came, 2 = twice as loud. */
   set(volume: number) {
     this.input.gain.value = volume
     const limiting = volume > 1
@@ -46,16 +37,12 @@ export class Volume {
   }
 }
 
-/** Hold back anything louder than this (0 dB is the ceiling)... */
+// dB
 const LIMIT_DB = -2
-/** ...letting through only 1 dB for every 20 above it. */
 const LIMIT_RATIO = 20
 
-/**
- * Browsers make everything a bit louder after a DynamicsCompressor, by an
- * amount fixed in the Web Audio standard: (1 / its gain at 0 dB) ^ 0.6.
- * We undo it, so moving from 100% to 110% isn't a jump.
- */
+// browsers add gain after a compressor, this is the formula from the spec.
+// undo it or 100% to 110% would be a big jump
 function makeupGain(thresholdDb: number, ratio: number): number {
   const reductionDb = thresholdDb - thresholdDb / ratio
   return 10 ** ((-reductionDb / 20) * 0.6)

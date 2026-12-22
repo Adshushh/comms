@@ -2,7 +2,7 @@
   position: absolute;
   top: 1rem;
   left: 1rem;
-  /* 44px: Apple's and Google's minimum comfortable tap size. */
+  /* big enough to tap */
   width: 44px;
   height: 44px;
   display: flex;
@@ -16,7 +16,7 @@
   width: 26px;
   height: 26px;
   fill: none;
-  stroke: currentColor; /* same colour as the surrounding text */
+  stroke: currentColor;
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -24,7 +24,7 @@
 
 .inline {
   position: static;
-  margin-left: -10px; /* line the arrow itself up with the text below */
+  margin-left: -10px; /* line the arrow up with the text */
 }
 
 .back:hover {

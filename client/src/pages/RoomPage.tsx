@@ -8,25 +8,20 @@ import styles from './RoomPage.module.css'
 type Props = {
   room: Room
   myName: string
-  /** Colours of the half you came from (see index.css). */
   scheme: 'light' | 'dark'
-  /** Who's talking right now. */
   speaking: ReadonlySet<PeerId>
-  /** How loud each person is for you, in % (100 if not set). */
+  // %, 100 if not set
   volumes: Readonly<Record<PeerId, number>>
-  /** The gear menu's contents (built by App, which owns the settings). */
   settingsPanel: ReactNode
-  /** Push-to-talk key (e.g. "Space"), or null when push-to-talk is off. */
+  // null = off
   pushToTalk: string | null
-  /** Push-to-talk: key or mic button held right now. */
   talking: boolean
-  /** The connection dropped and we're trying to get back in. */
   reconnecting: boolean
   onTalk: (talking: boolean) => void
   onToggleMute: () => void
   onLeave: () => void
   onVolume: (id: PeerId, percent: number) => void
-  // Host only:
+  // host only
   onForceMute: (id: PeerId) => void
   onKick: (id: PeerId) => void
   onNewPin: () => void
@@ -34,19 +29,11 @@ type Props = {
   onAnswerKnock: (id: PeerId, allow: boolean) => void
 }
 
-/** A room holds 8, you included. */
+// 8 with you
 const MAX_OTHERS = 7
 
 type Person = { id: PeerId; name: string; muted: boolean; isMe: boolean }
 
-/**
- * The room: everyone's username, big and stacked. Whoever is talking shows at
- * full strength; everyone else fades back. Every name is the same size however
- * many people there are. You're first, then everyone in the order they joined.
- *
- * Tap someone else's name to open their controls in the bottom bar: volume for
- * everyone, plus MUTE and KICK for the host.
- */
 export default function RoomPage(props: Props) {
   const { room, myName, scheme, speaking, volumes } = props
   const isHost = room.hostId === room.myId
@@ -58,16 +45,10 @@ export default function RoomPage(props: Props) {
 
   const [selectedId, setSelectedId] = useState<PeerId | null>(null)
   const [showSettings, setShowSettings] = useState(false)
-  // Exit was tapped: the bottom bar asks "LEAVE ROOM?" before you go.
   const [leaving, setLeaving] = useState(false)
-  // If they leave while selected, the panel simply closes.
   const selected = room.peers.find((p) => p.id === selectedId) ?? null
 
-  // Keyboard: M = mute/unmute, E = leave (asks first; LEAVE gets focus, so
-  // E then Enter leaves and Escape cancels). Only while the normal bottom bar
-  // shows, never while typing in a field or with Ctrl/Alt/Cmd, and not when
-  // that key is your push-to-talk key. M does nothing in push-to-talk mode:
-  // holding the key is how you talk there.
+  // M = mute, E = leave. not while typing or if it's the push to talk key
   const barShowing = !selected && !leaving && !props.reconnecting
   const { onToggleMute } = props
   useEffect(() => {
@@ -88,7 +69,6 @@ export default function RoomPage(props: Props) {
     return () => window.removeEventListener('keydown', onKey)
   }, [barShowing, ptt, onToggleMute])
 
-  // Escape closes the panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -104,8 +84,6 @@ export default function RoomPage(props: Props) {
     <main className={`${styles.room} ${scheme}`}>
       <header className={styles.bar}>
         <div className={styles.code}>
-          {/* The lock shows for everyone while the host has the room locked. */}
-          {/* Code and PIN share one width: their first and last letters line up. */}
           <span className={styles.codeBlock}>
             <span className={styles.codeLine}>
               <Spread text={room.code} />
@@ -139,7 +117,7 @@ export default function RoomPage(props: Props) {
         </button>
       </header>
 
-      {/* Always there, so screen readers announce new requests. */}
+      {/* always rendered so screen readers announce new ones */}
       <ul className={styles.knocks} aria-live="polite" aria-label="Asking to join">
         {room.knocks.map((k) => (
           <li key={k.id} className={styles.knock}>
@@ -167,8 +145,6 @@ export default function RoomPage(props: Props) {
         ))}
       </ul>
 
-      {/* The names, with the gear menu beside them when it's open
-          (on a phone there's no room beside them, so it slides over them). */}
       <div className={styles.middle}>
         <div className={styles.stage}>
           <ul className={styles.names}>
@@ -201,7 +177,6 @@ export default function RoomPage(props: Props) {
 
       <footer className={`${styles.controls} ${selected || leaving ? styles.open : ''}`}>
         {props.reconnecting ? (
-          // Voice may well keep working meanwhile (it goes peer to peer).
           <div className={styles.panel} role="status">
             <p className={styles.ask}>RECONNECTING…</p>
             <p className={styles.small}>CONNECTION DROPPED. HOLD ON</p>
@@ -216,8 +191,7 @@ export default function RoomPage(props: Props) {
               <button className={styles.button} onClick={() => setLeaving(false)}>
                 CANCEL
               </button>
-              {/* No red allowed: an icon, clear wording and a filled button. */}
-              {/* Focused when the question opens, so Enter leaves (keyboard users). */}
+              {/* autofocus so enter leaves */}
               <button className={`${styles.button} ${styles.fill}`} onClick={props.onLeave} autoFocus>
                 <span className={styles.buttonIcon}>
                   <ExitIcon />
@@ -228,7 +202,7 @@ export default function RoomPage(props: Props) {
           </div>
         ) : selected ? (
           <PersonPanel
-            // A fresh panel per person, so a half-done KICK? doesn't carry over.
+            // key so "KICK?" doesn't stay open for the next person
             key={selected.id}
             person={selected}
             isHost={isHost}
@@ -242,11 +216,9 @@ export default function RoomPage(props: Props) {
             onClose={() => setSelectedId(null)}
           />
         ) : (
-          // Mic and exit, the same size, centred together.
           <div className={styles.barRow}>
             {ptt ? (
-              // Push-to-talk: hold the button (handy on phones, no keyboard).
-              // Holding unmutes you if you were muted (see talk() in App).
+              // holding also unmutes, see talk() in App
               <HoldToTalk
                 off={room.myMuted || !props.talking}
                 keyLabel={keyName(ptt)}
@@ -287,7 +259,6 @@ export default function RoomPage(props: Props) {
   )
 }
 
-/** The mic button in push-to-talk mode: talking only while it's held down. */
 function HoldToTalk(props: { off: boolean; keyLabel: string; onTalk: (talking: boolean) => void }) {
   const { onTalk } = props
   const held = useRef(false)
@@ -298,9 +269,7 @@ function HoldToTalk(props: { off: boolean; keyLabel: string; onTalk: (talking: b
     onTalk(on)
   }
 
-  // The button can vanish while it's held (LEAVE ROOM? or RECONNECTING takes
-  // its place). It then never hears you let go, so stop talking right away.
-  // An effect's returned function runs when the component is removed.
+  // button can disappear while held, so stop talking then
   useEffect(
     () => () => {
       if (held.current) onTalk(false)
@@ -316,7 +285,7 @@ function HoldToTalk(props: { off: boolean; keyLabel: string; onTalk: (talking: b
       onPointerUp={() => hold(false)}
       onPointerLeave={() => hold(false)}
       onPointerCancel={() => hold(false)}
-      onContextMenu={(e) => e.preventDefault()} // long-press menu on phones
+      onContextMenu={(e) => e.preventDefault()} // long press menu
       aria-label="Hold to talk"
     >
       <MicIcon off={props.off} />
@@ -351,7 +320,6 @@ function Name(props: {
   const label = <span className={styles.name}>{person.name}</span>
   return (
     <li className={classes.filter(Boolean).join(' ')}>
-      {/* Your own name isn't tappable: your controls are the mic button. */}
       {person.isMe ? (
         label
       ) : (
@@ -364,7 +332,6 @@ function Name(props: {
   )
 }
 
-/** The bottom bar while someone is selected. */
 function PersonPanel(props: {
   person: { name: string; muted: boolean }
   isHost: boolean
@@ -416,11 +383,10 @@ function PersonPanel(props: {
       </label>
       {isHost && (
         <div className={styles.buttons}>
-          {/* Once muted, only they can unmute, so the button just says so. */}
+          {/* only they can unmute */}
           <button className={styles.button} onClick={props.onForceMute} disabled={person.muted}>
             {person.muted ? 'MUTED' : 'MUTE'}
           </button>
-          {/* No red allowed: KICK stands out with a thicker outline. */}
           <button className={`${styles.button} ${styles.strong}`} onClick={() => setConfirmKick(true)}>
             KICK
           </button>
@@ -449,13 +415,12 @@ function HostRow(props: {
       >
         {props.locked ? 'UNLOCK' : 'LOCK'}
       </button>
-      {/* Host only: only the host knows the PIN, so only their link works. */}
+      {/* only the host knows the pin */}
       <InviteButton code={props.code} pin={props.pin} />
     </span>
   )
 }
 
-/** Copies the invite link, with the PIN after the "#" (never sent to the server). */
 function InviteButton({ code, pin }: { code: string; pin: string }) {
   const [copied, setCopied] = useState(false)
 
@@ -473,10 +438,7 @@ function InviteButton({ code, pin }: { code: string; pin: string }) {
   )
 }
 
-/** A door with an arrow going out of it: leave. */
-/** Text with its letters spread evenly across the full width of the line,
- *  so lines of different lengths start and end at the same place.
- *  Screen readers get the plain text. */
+// spreads the letters so the code and pin line up
 function Spread(props: { text: string }) {
   return (
     <>
@@ -499,7 +461,6 @@ function ExitIcon() {
   )
 }
 
-/** A gear (cog): opens settings. */
 function GearIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -509,7 +470,6 @@ function GearIcon() {
   )
 }
 
-/** A padlock, shown next to the code while the room is locked. */
 function LockIcon() {
   return (
     <svg className={styles.lock} viewBox="0 0 24 24" role="img" aria-label="Locked">
@@ -519,7 +479,6 @@ function LockIcon() {
   )
 }
 
-/** A microphone, with a slash through it when muted. */
 function MicIcon({ off }: { off: boolean }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
