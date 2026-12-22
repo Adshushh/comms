@@ -10,6 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use serde_json::value::RawValue;
 use std::fmt;
 
 /// Each connection gets a numeric id, unique for the server's lifetime.
@@ -130,9 +131,12 @@ pub enum ServerMsg {
         id: PeerId,
         muted: bool,
     },
+    /// `RawValue` = JSON kept as plain text. While a message waits in an
+    /// outbox it takes no more memory than its length; as a parsed `Value`,
+    /// a list like `[0,0,0,...]` would take 16 times that.
     Signal {
         from: PeerId,
-        data: Value,
+        data: Box<RawValue>,
     },
     HostChanged {
         id: PeerId,

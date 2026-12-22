@@ -9,6 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import net from "node:net";
 
 const BINARY = fileURLToPath(new URL("../target/debug/server", import.meta.url));
 
@@ -420,4 +421,63 @@ test("a connection flooding messages is dropped", async (t) => {
   const closed = new Promise((resolve) => host.client.ws.addEventListener("close", resolve));
   for (let i = 0; i < 400; i++) host.client.send({ type: "mute", muted: i % 2 === 0 });
   await closed; // well over the burst of 200: the server hangs up
+});
+
+test("a seat that moved away leaves its old connection with a new id", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  const ben = await joinRoom(t, url, host.code, host.pin, "Ben");
+  const tab2 = await connect(t, url);
+  tab2.send({ type: "rejoin", code: host.code, ticket: ben.reply.ticket });
+  await tab2.next();
+  assert.deepEqual(await ben.client.next(), { type: "replaced" });
+
+  // The replaced connection joins the same room again, as someone else.
+  ben.client.send({ type: "join", code: host.code, pin: host.pin, name: "Cat" });
+  const again = await ben.client.next();
+  assert.equal(again.type, "joined");
+  const ids = [again.id, ...again.peers.map((p) => p.id)];
+  assert.equal(new Set(ids).size, 3, `ids must differ: ${ids}`);
+});
+
+/** A client that joins and then never reads what it's sent. */
+async function joinWithoutReading(t, url, code, pin, name) {
+  const { port } = new URL(url);
+  const socket = net.connect(Number(port), "127.0.0.1");
+  t.after(() => socket.destroy());
+  socket.on("error", () => {}); // the server hanging up is the point
+  await new Promise((r) => socket.once("connect", r));
+  socket.write(
+    "GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+      "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+  );
+  await new Promise((r) => socket.once("data", r));
+  socket.pause();
+  // One masked text frame (mask of zeros), short enough for a 1-byte length.
+  const body = Buffer.from(JSON.stringify({ type: "join", code, pin, name }));
+  socket.write(Buffer.concat([Buffer.from([0x81, 0x80 | body.length, 0, 0, 0, 0]), body]));
+}
+
+test("a client that stops reading is dropped, not buffered forever", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  const senders = [host.client];
+  for (const name of ["S1", "S2", "S3", "S4", "S5"]) {
+    senders.push((await joinRoom(t, url, host.code, host.pin, name)).client);
+  }
+  await joinWithoutReading(t, url, host.code, host.pin, "Stuck");
+  const last = senders.at(-1);
+  const { id } = await last.next(); // peer-joined
+
+  // Fill the network's own buffers (about 10 MB) until the server has to wait.
+  const data = "x".repeat(15 * 1024);
+  for (let i = 0; i < 180; i++) for (const s of senders) s.send({ type: "signal", to: id, data });
+  await new Promise((r) => setTimeout(r, 1000));
+  const early = await joinRoom(t, url, host.code, host.pin, "Stuck");
+  assert.equal(early.reply.error, "NAME_TAKEN", "still connected at first");
+
+  // Once dropped, the seat counts as away, so the name can be taken back.
+  await new Promise((r) => setTimeout(r, 11_000));
+  const later = await joinRoom(t, url, host.code, host.pin, "Stuck");
+  assert.equal(later.reply.type, "joined");
 });

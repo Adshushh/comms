@@ -23,6 +23,7 @@ use limits::{ConnLimit, ConnSlot, LOBBY_TIMEOUT, MessageBudget};
 use protocol::{ClientMsg, ErrorCode, PeerId, ServerMsg};
 use rooms::{Outbox, Rooms, clean_name, ice_servers, normalize_code, valid_pin};
 use security::Guard;
+use serde_json::value::to_raw_value;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -136,7 +137,7 @@ async fn ws_handler(
     };
     // `move |socket| ...` is a closure (like a Python lambda) that takes
     // ownership of `app` and `ip` so the new task can keep using them.
-    // Refuse oversized messages: SDP offers are a few KB, so 64 KB is plenty.
+    // Refuse oversized messages: SDP offers are a few KB, so 16 KB is plenty.
     ws.max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
         .on_upgrade(move |socket| handle_socket(socket, app, ip, slot))
@@ -144,7 +145,12 @@ async fn ws_handler(
 
 /// How many messages can wait in one connection's outbox.
 const OUTBOX_SIZE: usize = 64;
-const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+/// With OUTBOX_SIZE, this caps what one connection can hold at 1 MB.
+const MAX_MESSAGE_BYTES: usize = 16 * 1024;
+/// A client that takes longer than this to accept a message has stopped
+/// reading. Drop it, or everything sent to it would sit in our memory. (If
+/// it was only a bad network, the browser reconnects and rejoins.)
+const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 /// Heartbeat: ping every 15s; drop the connection after 40s of silence.
 /// Browsers reply to pings with pongs automatically, so a live client is
 /// never silent for long.
@@ -161,6 +167,30 @@ struct Conn {
     /// A copy of our own outbox sender, handed to the room on create/join so
     /// other connections can message us.
     outbox: Outbox,
+    /// The receiving end of `outbox` (only this connection reads it).
+    inbox: mpsc::Receiver<ServerMsg>,
+}
+
+impl Conn {
+    fn new(app: &App, ip: IpAddr) -> Self {
+        let (outbox, inbox) = mpsc::channel(OUTBOX_SIZE);
+        Conn {
+            id: app.rooms.new_peer_id(),
+            ip,
+            room: None,
+            outbox,
+            inbox,
+        }
+    }
+
+    /// Called before entering a room: a fresh id and an empty outbox, so
+    /// nothing from an earlier room follows us in. Otherwise a late "you were
+    /// kicked" from the old room would make us forget the new one (leaving a
+    /// ghost member there), and an id we had to give up (our seat moved to
+    /// another connection) could end up in the same room twice.
+    fn start_afresh(&mut self, app: &App) {
+        *self = Conn::new(app, self.ip);
+    }
 }
 
 /// One of these runs per connected client, as its own lightweight tokio
@@ -168,15 +198,7 @@ struct Conn {
 /// because each one yields at every `.await` while it waits for the network.
 async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr, _slot: ConnSlot) {
     // `_slot` is held until this function ends; dropping it frees the slot.
-    // `outbox` is the sending end (given to rooms), `inbox` the receiving end
-    // (only this task reads it).
-    let (outbox, mut inbox) = mpsc::channel::<ServerMsg>(OUTBOX_SIZE);
-    let mut conn = Conn {
-        id: app.rooms.new_peer_id(),
-        ip,
-        room: None,
-        outbox,
-    };
+    let mut conn = Conn::new(&app, ip);
     tracing::info!(id = conn.id, ip = %conn.ip, "client connected");
 
     let mut last_heard = Instant::now();
@@ -223,11 +245,11 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr, _slot: 
                     tracing::info!(id = conn.id, "not in a room, closing");
                     break;
                 }
-                if socket.send(Message::Ping(Default::default())).await.is_err() {
+                if send_raw(&mut socket, Message::Ping(Default::default())).await.is_err() {
                     break;
                 }
             }
-            Some(msg) = inbox.recv() => {
+            Some(msg) = conn.inbox.recv() => {
                 // Kicked, or our seat moved to another connection (another
                 // tab): we're no longer in the room, so forget it here too.
                 // The connection stays open so they could join another room.
@@ -273,6 +295,7 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             if let Err(e) = app.guard.allow_attempt(conn.ip, Instant::now()) {
                 return error(e);
             }
+            conn.start_afresh(app);
             let (code, pin, ticket) = app.rooms.create_room(conn.id, name, conn.outbox.clone());
             tracing::info!(id = conn.id, %code, "room created");
             conn.room = Some(code.clone());
@@ -297,6 +320,7 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             // is 128 random bits, so there's nothing to guess quickly, and the
             // per-connection message budget still stops floods.
             let now = Instant::now();
+            conn.start_afresh(app);
             match app.rooms.rejoin(&code, &ticket, conn.outbox.clone()) {
                 // A good ticket doesn't count toward the join limit: after a
                 // Wi-Fi blip, a whole college behind one IP rejoins at once,
@@ -337,6 +361,7 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             if let Err(e) = checks {
                 return error(e);
             }
+            conn.start_afresh(app);
             match app
                 .rooms
                 .join_at(&code, &pin, conn.id, name, conn.outbox.clone(), now)
@@ -370,6 +395,9 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
 
         ClientMsg::Signal { to, data } => {
             let Some(code) = &conn.room else {
+                return error(ErrorCode::BadRequest);
+            };
+            let Ok(data) = to_raw_value(&data) else {
                 return error(ErrorCode::BadRequest);
             };
             app.rooms.relay(code, conn.id, to, data);
@@ -435,7 +463,19 @@ fn error(error: ErrorCode) -> Option<ServerMsg> {
 }
 
 /// Serialize a server message to JSON and send it as a text frame.
-async fn send(socket: &mut WebSocket, msg: &ServerMsg) -> Result<(), axum::Error> {
+/// `Err` means the client is gone or has stopped reading: drop it.
+async fn send(socket: &mut WebSocket, msg: &ServerMsg) -> Result<(), ()> {
     let json = serde_json::to_string(msg).expect("ServerMsg always serializes");
-    socket.send(Message::Text(json.into())).await
+    send_raw(socket, Message::Text(json.into())).await
+}
+
+async fn send_raw(socket: &mut WebSocket, msg: Message) -> Result<(), ()> {
+    match tokio::time::timeout(SEND_TIMEOUT, socket.send(msg)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) => Err(()), // disconnected
+        Err(_) => {
+            tracing::info!("client stopped reading, dropping");
+            Err(())
+        }
+    }
 }

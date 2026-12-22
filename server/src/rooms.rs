@@ -8,7 +8,7 @@
 
 use crate::protocol::{ErrorCode, IceServer, PeerId, PeerInfo, Pin, ServerMsg, Ticket};
 use rand::Rng;
-use serde_json::Value;
+use serde_json::value::RawValue;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -75,7 +75,7 @@ pub struct Room {
     locked: bool,
     /// The host whose connection dropped. Someone else stands in as host
     /// meanwhile; if this person rejoins within REJOIN_GRACE, they get the
-    /// host role back.
+    /// host role back. If the stand-in drops too, this stays the first one.
     returning_host: Option<PeerId>,
     /// Wrong PINs tried on this room since `wrong_pins_since`.
     wrong_pins: u32,
@@ -336,9 +336,18 @@ impl Rooms {
         member.outbox = outbox;
         member.away_since = None;
         let (id, muted) = (member.id, member.muted);
-        // The host came back in time: the role goes back to them.
+        let host_away = room
+            .members
+            .iter()
+            .any(|m| m.id == room.host && m.away_since.is_some());
         if room.returning_host == Some(id) {
+            // The host came back in time: the role goes back to them.
             room.returning_host = None;
+            room.host = id;
+            room.broadcast(id, &ServerMsg::HostChanged { id });
+        } else if host_away {
+            // Everyone had dropped, and we're back before the host: stand in.
+            room.returning_host.get_or_insert(room.host);
             room.host = id;
             room.broadcast(id, &ServerMsg::HostChanged { id });
         }
@@ -392,7 +401,9 @@ impl Rooms {
             if room.host == id
                 && let Some(next) = room.oldest_connected(id)
             {
-                room.returning_host = Some(id);
+                // Only if nobody has a claim yet: when a stand-in drops too,
+                // the role still belongs to the host they stood in for.
+                room.returning_host.get_or_insert(id);
                 room.make_host(next);
             }
         }
@@ -433,7 +444,7 @@ impl Rooms {
 
     /// Pass a WebRTC setup message from `from` to `to`. Only works if both
     /// are in room `code`, so you can't message strangers in other rooms.
-    pub fn relay(&self, code: &str, from: PeerId, to: PeerId, data: Value) {
+    pub fn relay(&self, code: &str, from: PeerId, to: PeerId, data: Box<RawValue>) {
         let rooms = self.rooms.lock().unwrap();
         let Some(room) = rooms.get(code) else { return };
         if from == to || !room.members.iter().any(|m| m.id == from) {
@@ -601,6 +612,11 @@ mod tests {
     /// so a test can check what a member was sent.
     fn outbox() -> (Outbox, mpsc::Receiver<ServerMsg>) {
         mpsc::channel(16)
+    }
+
+    /// Some setup data to relay.
+    fn sdp() -> Box<RawValue> {
+        RawValue::from_string(r#"{"sdp":"x"}"#.into()).unwrap()
     }
 
     #[test]
@@ -815,6 +831,55 @@ mod tests {
         );
     }
 
+    /// Join as `id`; returns the outbox (to drop the connection) and ticket.
+    fn join_as(state: &Rooms, code: &str, pin: &Pin, id: PeerId, name: &str) -> (Outbox, Ticket) {
+        let (tx, _) = outbox();
+        match state.join(code, pin, id, name.into(), tx.clone()).unwrap() {
+            ServerMsg::Joined { ticket, .. } => (tx, ticket),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn host_after_rejoin(state: &Rooms, code: &str, ticket: &Ticket) -> PeerId {
+        match state.rejoin(code, ticket, outbox().0).unwrap().0 {
+            ServerMsg::Joined { host_id, .. } => host_id,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn everyone_dropping_keeps_the_host_whatever_order_they_return() {
+        for return_order in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            for drop_order in [[0, 1, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+                let state = Rooms::default();
+                let (ana_box, _) = outbox();
+                let (code, pin, ana) = state.create_room(1, "ANA".into(), ana_box.clone());
+                let (ben_box, ben) = join_as(&state, &code, &pin, 2, "BEN");
+                let (cat_box, cat) = join_as(&state, &code, &pin, 3, "CAT");
+                let seats = [(1, ana_box, ana), (2, ben_box, ben), (3, cat_box, cat)];
+
+                for i in drop_order {
+                    state.disconnect(&code, seats[i].0, &seats[i].1, Instant::now());
+                }
+                let mut host = 0;
+                for (n, i) in return_order.into_iter().enumerate() {
+                    host = host_after_rejoin(&state, &code, &seats[i].2);
+                    if n == 0 {
+                        assert_eq!(host, seats[i].0, "first one back stands in");
+                    }
+                }
+                assert_eq!(host, 1, "dropped {drop_order:?}, returned {return_order:?}");
+            }
+        }
+    }
+
     #[test]
     fn host_away_too_long_leaves_the_stand_in_as_host() {
         let state = Rooms::default();
@@ -952,15 +1017,15 @@ mod tests {
         state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
         let (other_code, _, _) = state.create_room(3, "Eve".into(), outbox().0);
 
-        state.relay(&code, 1, 2, serde_json::json!({"sdp": "x"}));
+        state.relay(&code, 1, 2, sdp());
         assert!(matches!(
             ben_inbox.try_recv(),
             Ok(ServerMsg::Signal { from: 1, .. })
         ));
 
         // Eve is in another room: her message must not reach Ben.
-        state.relay(&other_code, 3, 2, serde_json::json!({"sdp": "x"}));
-        state.relay(&code, 3, 2, serde_json::json!({"sdp": "x"}));
+        state.relay(&other_code, 3, 2, sdp());
+        state.relay(&code, 3, 2, sdp());
         assert!(ben_inbox.try_recv().is_err());
     }
 
