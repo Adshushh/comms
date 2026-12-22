@@ -26,6 +26,11 @@ pub const MAX_MEMBERS: usize = 8;
 /// you can rejoin with your ticket. Long enough for a Wi-Fi blip, a reload,
 /// or a background tab that Chrome only wakes about once a minute.
 pub const REJOIN_GRACE: Duration = Duration::from_secs(60);
+/// Wrong PINs a room takes, from everyone together, before its PIN is
+/// changed. The per-IP lockout (security.rs) stops one person; this stops
+/// many IPs at once (a botnet) from sharing out the 10,000 PINs.
+const ROOM_WRONG_PINS: u32 = 30;
+const ROOM_WRONG_PINS_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 /// The sending end of a connection's "outbox": a queue of messages waiting to
 /// be written to that person's WebSocket. Anyone holding it can drop a message
@@ -72,6 +77,9 @@ pub struct Room {
     /// meanwhile; if this person rejoins within REJOIN_GRACE, they get the
     /// host role back.
     returning_host: Option<PeerId>,
+    /// Wrong PINs tried on this room since `wrong_pins_since`.
+    wrong_pins: u32,
+    wrong_pins_since: Instant,
 }
 
 impl Room {
@@ -127,6 +135,25 @@ impl Room {
             m.send(ServerMsg::PinReset {
                 pin: self.pin.clone(),
             });
+        }
+    }
+
+    /// Count a wrong PIN. Too many from everyone together: the room gets a
+    /// new PIN (sent to the host), so the guessing starts over from nothing.
+    /// People already inside aren't affected; only new joiners need the PIN.
+    fn wrong_pin(&mut self, now: Instant) {
+        if now.duration_since(self.wrong_pins_since) >= ROOM_WRONG_PINS_WINDOW {
+            self.wrong_pins = 0;
+            self.wrong_pins_since = now;
+        }
+        self.wrong_pins += 1;
+        if self.wrong_pins >= ROOM_WRONG_PINS {
+            self.wrong_pins = 0;
+            self.wrong_pins_since = now;
+            let pin = self.new_pin();
+            if let Some(host) = self.members.iter().find(|m| m.id == self.host) {
+                host.send(ServerMsg::PinReset { pin });
+            }
         }
     }
 
@@ -187,6 +214,8 @@ impl Rooms {
             }],
             locked: false,
             returning_host: None,
+            wrong_pins: 0,
+            wrong_pins_since: Instant::now(),
         };
         rooms.insert(code.clone(), room);
         (code, pin, ticket)
@@ -197,6 +226,7 @@ impl Rooms {
     /// newcomer (with the list of people already there).
     ///
     /// `Result<T, E>` is either `Ok(T)` (it worked) or `Err(E)` (why not).
+    #[cfg(test)] // the server itself uses join_at
     pub fn join(
         &self,
         code: &str,
@@ -205,11 +235,25 @@ impl Rooms {
         name: String,
         outbox: Outbox,
     ) -> Result<ServerMsg, ErrorCode> {
+        self.join_at(code, pin, id, name, outbox, Instant::now())
+    }
+
+    /// `join`, with the time passed in (so tests can move the clock).
+    pub fn join_at(
+        &self,
+        code: &str,
+        pin: &Pin,
+        id: PeerId,
+        name: String,
+        outbox: Outbox,
+        now: Instant,
+    ) -> Result<ServerMsg, ErrorCode> {
         let mut rooms = self.rooms.lock().unwrap();
 
         // `?` means: if this is an error, return it right now.
         let room = rooms.get_mut(code).ok_or(ErrorCode::NotFound)?;
         if !pins_match(&room.pin, pin) {
+            room.wrong_pin(now);
             return Err(ErrorCode::BadPin);
         }
         // Checked after the PIN, so only people who know it learn it's locked.
@@ -785,6 +829,48 @@ mod tests {
         state.leave(&code, 1);
         assert!(state.reset_pin(&code, 3).is_ok());
         assert!(state.reset_pin(&code, 2).is_err());
+    }
+
+    #[test]
+    fn many_wrong_pins_from_anyone_change_the_pin() {
+        let state = Rooms::default();
+        let (host_box, mut host_inbox) = outbox();
+        let (code, pin, _) = state.create_room(1, "Ana".into(), host_box);
+        let wrong = Pin(if pin.0 == "0000" { "1111" } else { "0000" }.into());
+        let t0 = Instant::now();
+        let guess = |t| state.join_at(&code, &wrong, 9, "Eve".into(), outbox().0, t);
+
+        // 29 wrong guesses (from any number of IPs): nothing changes yet.
+        for _ in 0..ROOM_WRONG_PINS - 1 {
+            assert_eq!(guess(t0).unwrap_err(), ErrorCode::BadPin);
+        }
+        assert!(host_inbox.try_recv().is_err());
+
+        // The 30th: the room gets a new PIN, and the host is told it.
+        assert_eq!(guess(t0).unwrap_err(), ErrorCode::BadPin);
+        let Ok(ServerMsg::PinReset { pin: new_pin }) = host_inbox.try_recv() else {
+            panic!("host should get the new PIN");
+        };
+        assert_ne!(new_pin, pin);
+        let join = |p: &Pin| state.join(&code, p, 2, "Ben".into(), outbox().0);
+        assert_eq!(join(&pin).unwrap_err(), ErrorCode::BadPin);
+        assert!(join(&new_pin).is_ok());
+    }
+
+    #[test]
+    fn wrong_pins_are_forgotten_after_the_window() {
+        let state = Rooms::default();
+        let (host_box, mut host_inbox) = outbox();
+        let (code, pin, _) = state.create_room(1, "Ana".into(), host_box);
+        let wrong = Pin(if pin.0 == "0000" { "1111" } else { "0000" }.into());
+        let t0 = Instant::now();
+        let guess = |t| state.join_at(&code, &wrong, 9, "Eve".into(), outbox().0, t);
+        for _ in 0..ROOM_WRONG_PINS - 1 {
+            let _ = guess(t0);
+        }
+        // A slow trickle (one typo now and then) never changes the PIN.
+        let _ = guess(t0 + ROOM_WRONG_PINS_WINDOW);
+        assert!(host_inbox.try_recv().is_err());
     }
 
     #[test]

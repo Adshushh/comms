@@ -121,6 +121,11 @@ async fn ws_handler(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
+    // Only pages on our own site may connect (see `proxy::same_origin`).
+    if !proxy::same_origin(&headers) {
+        tracing::warn!("websocket from another site refused");
+        return (StatusCode::FORBIDDEN, "wrong origin").into_response();
+    }
     // Behind Caddy, `addr` is Caddy's IP; the real one is in a header.
     let ip = proxy::client_ip(addr.ip(), &headers, app.trust_proxy);
     // Too many connections open from this IP already: refuse before the
@@ -334,7 +339,7 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             }
             match app
                 .rooms
-                .join(&code, &pin, conn.id, name, conn.outbox.clone())
+                .join_at(&code, &pin, conn.id, name, conn.outbox.clone(), now)
             {
                 Ok(reply) => {
                     tracing::info!(id = conn.id, %code, "joined room");

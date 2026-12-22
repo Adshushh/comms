@@ -36,6 +36,33 @@ pub fn client_ip(peer: IpAddr, headers: &HeaderMap, trust_proxy: bool) -> IpAddr
         .unwrap_or(peer)
 }
 
+/// Whether a WebSocket request comes from a page on our own site.
+///
+/// Browsers send `Origin` (the site the page came from) on every WebSocket,
+/// and a page can't fake it. Without this check, any website could open
+/// connections to us from its visitors' browsers, each with its own IP and
+/// rate limits, e.g. to guess room codes and PINs.
+///
+/// "Our own site" = the same host as the request went to, so no address has
+/// to be configured: it works on localhost, a LAN address and the domain.
+/// No `Origin` at all is allowed: that's a script or test, not a browser
+/// page on another site, and a script can always connect directly anyway.
+pub fn same_origin(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get("origin") else {
+        return true;
+    };
+    let host = headers.get("host").and_then(|h| h.to_str().ok());
+    let origin_host = origin
+        .to_str()
+        .ok()
+        .and_then(|o| o.split_once("://"))
+        .map(|(_scheme, rest)| rest);
+    match (origin_host, host) {
+        (Some(o), Some(h)) => o.eq_ignore_ascii_case(h),
+        _ => false, // e.g. "Origin: null" (sandboxed pages, local files)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,5 +103,36 @@ mod tests {
     fn falls_back_to_peer_when_missing_or_garbage() {
         assert_eq!(client_ip(CADDY, &HeaderMap::new(), true), CADDY);
         assert_eq!(client_ip(CADDY, &xff("not-an-ip"), true), CADDY);
+    }
+
+    fn ws_headers(origin: Option<&str>, host: &str) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert("host", host.parse().unwrap());
+        if let Some(o) = origin {
+            h.insert("origin", o.parse().unwrap());
+        }
+        h
+    }
+
+    #[test]
+    fn only_our_own_pages_may_connect() {
+        let ok = |o: Option<&str>, h: &str| same_origin(&ws_headers(o, h));
+        assert!(ok(
+            Some("https://squackroom.duckdns.org"),
+            "squackroom.duckdns.org"
+        ));
+        assert!(ok(Some("http://localhost:5180"), "localhost:5180"));
+        assert!(ok(
+            Some("https://SquackRoom.duckdns.org"),
+            "squackroom.duckdns.org"
+        ));
+        assert!(ok(None, "squackroom.duckdns.org")); // a script, not a web page
+        assert!(!ok(Some("https://evil.example"), "squackroom.duckdns.org"));
+        assert!(!ok(
+            Some("https://squackroom.duckdns.org.evil.example"),
+            "squackroom.duckdns.org"
+        ));
+        assert!(!ok(Some("http://localhost:3000"), "localhost:5180"));
+        assert!(!ok(Some("null"), "squackroom.duckdns.org"));
     }
 }

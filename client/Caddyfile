@@ -8,9 +8,24 @@
 		reverse_proxy server:8080
 	}
 
-	# Everything else is the website's files.
+	# The app's code and styles. Vite puts a fingerprint of the contents in
+	# each name (index-3f9a1c.js), so a file never changes once published:
+	# browsers may keep it for a year. A missing one is a real 404, not the
+	# app page (the browser would try to run HTML as JavaScript).
+	handle /assets/* {
+		root * /srv
+		# Only files that exist: a 404 must not be remembered for a year.
+		@exists file
+		header @exists Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Everything else: the app's page, the icon and so on.
 	handle {
 		root * /srv
+		# "Check with the server before using your copy": after a deploy,
+		# everyone gets the new page (which points at the new assets) at once.
+		header Cache-Control "no-cache"
 		# Invite links like /KXMRP aren't real files:
 		# send the app's page, and React reads the code from the address.
 		try_files {path} /index.html
