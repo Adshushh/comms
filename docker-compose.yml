@@ -8,6 +8,9 @@ services:
     restart: unless-stopped
     environment:
       TRUST_PROXY: "1"
+      # Our coturn (from .env on the server). Unset = public STUN, no relay.
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_HOST: ${TURN_HOST:-}
 
   # Caddy: serves the website and passes /ws on to "server".
   # Settings come from a .env file next to this one (never committed);
@@ -26,6 +29,28 @@ services:
       - caddy_data:/data
     depends_on:
       - server
+    restart: unless-stopped
+
+  # coturn: STUN + TURN relay for calls that can't connect directly.
+  # Optional (a "profile"): it only starts where .env has COMPOSE_PROFILES=turn,
+  # i.e. on the server, not on your laptop or in CI.
+  turn:
+    image: coturn/coturn:4.19.2-alpine
+    profiles: [turn]
+    # Uses the machine's network directly: a relay needs a whole range of
+    # ports and must see real addresses, which Docker's port mapping gets in
+    # the way of. Only the ports opened in the AWS firewall are reachable.
+    network_mode: host
+    volumes:
+      - ./deploy/turnserver.conf:/etc/coturn/turnserver.conf:ro
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --static-auth-secret=${TURN_SECRET:-}
+      - --realm=${TURN_HOST:-localhost}
+      # AWS gives the machine a private address and translates it to the
+      # public one outside, so coturn has to be told: "public/private".
+      - --external-ip=${TURN_EXTERNAL_IP:-127.0.0.1}
     restart: unless-stopped
 
 # Storage that lives outside the containers.

@@ -197,7 +197,13 @@ export class Voice {
 
   /** Make a new line to `id`. */
   private open(id: PeerId): Line {
-    const pc = new RTCPeerConnection({ iceServers: this.iceServers })
+    // Testing switch: localStorage 'squack:relay' = '1' sends everything
+    // through the TURN relay, never directly (later: a "hide my IP" setting).
+    const relayOnly = localStorage.getItem('squack:relay') === '1'
+    const pc = new RTCPeerConnection({
+      iceServers: this.iceServers,
+      iceTransportPolicy: relayOnly ? 'relay' : 'all',
+    })
     const audio = new Audio()
     audio.autoplay = true
     audio.muted = true

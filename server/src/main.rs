@@ -9,6 +9,7 @@ mod protocol;
 mod proxy;
 mod rooms;
 mod security;
+mod turn;
 
 use axum::{
     Router,
@@ -49,6 +50,11 @@ async fn main() {
     // The shared state. `Arc` = "atomically reference counted": a pointer
     // that many tasks can hold at once. Every connection gets a cheap copy of
     // the pointer, and they all see the same rooms.
+    if turn::init() {
+        tracing::info!("TURN on: browsers get our own STUN/TURN server");
+    } else {
+        tracing::info!("TURN off (no TURN_SECRET/TURN_HOST): public STUN only");
+    }
     let trust_proxy = proxy::trust_proxy_from_env();
     if trust_proxy {
         tracing::info!("TRUST_PROXY on: client IPs come from X-Forwarded-For");

@@ -437,15 +437,11 @@ fn random_ticket() -> Ticket {
     Ticket(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Servers the browser uses to find a network path to other peers.
-/// For now a public STUN server; our own coturn (STUN + TURN, with
-/// short-lived credentials) replaces this when we deploy.
+/// Servers the browser uses to find a network path to other peers: our own
+/// coturn (STUN + TURN with a short-lived login) when configured, else a
+/// public STUN server. See `turn.rs`.
 pub fn ice_servers() -> Vec<IceServer> {
-    vec![IceServer {
-        urls: vec!["stun:stun.l.google.com:19302".into()],
-        username: None,
-        credential: None,
-    }]
+    crate::turn::ice_servers()
 }
 
 /// e.g. "KXMRP"
