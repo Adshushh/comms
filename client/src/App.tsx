@@ -168,7 +168,7 @@ export default function App() {
     if (saved.outputId) voice.current.setOutput(saved.outputId).catch(() => {})
     // Watch what we actually send (after the mic volume), for our own name and the level bar.
     if (voice.current.outgoing) speakingNow.add(myId, voice.current.outgoing)
-    if (import.meta.env.DEV) Object.assign(window, { commsVoice: voice.current }) // for testing
+    if (import.meta.env.DEV) Object.assign(window, { squackVoice: voice.current }) // for testing
     setVoiceReady(true) // the effect above now sets the mic on/off
 
     for (const { from, data } of early.current.splice(0)) handleSignal(from, data)

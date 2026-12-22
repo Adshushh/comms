@@ -15,7 +15,7 @@ export type Settings = {
   pttKey: string
 }
 
-const KEY = 'comms:settings'
+const KEY = 'squack:settings'
 const DEFAULTS: Settings = {
   micVolume: 100,
   inputId: '',

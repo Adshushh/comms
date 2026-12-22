@@ -1,4 +1,4 @@
-//! Comms signaling server.
+//! Squack signaling server.
 //!
 //! Accepts WebSocket connections on `/ws`, parses each message, and keeps
 //! rooms in memory. This file is the networking; the room rules live in

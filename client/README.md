@@ -1,4 +1,4 @@
-# Comms client
+# Squack client
 
 React + Vite + TypeScript.
 

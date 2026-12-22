@@ -21,7 +21,7 @@ type TabMsg =
   | ({ type: 'seat'; code: string } & Seat) // "here's my ticket"
 
 // Older browsers without it simply skip the check.
-const channel = 'BroadcastChannel' in window ? new BroadcastChannel('comms-tabs') : null
+const channel = 'BroadcastChannel' in window ? new BroadcastChannel('squack-tabs') : null
 
 /** The room this tab is in, and its seat. */
 let current: ({ code: string } & Seat) | null = null

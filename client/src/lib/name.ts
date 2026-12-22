@@ -1,6 +1,6 @@
 // The username, remembered in the browser between visits.
 
-const KEY = 'comms:name'
+const KEY = 'squack:name'
 /** Same limit the server enforces. */
 export const MAX_NAME_LENGTH = 12
 

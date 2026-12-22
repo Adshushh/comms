@@ -1,7 +1,7 @@
-# Comms
+# Squack
 
 Instant voice rooms in the browser. Type a 5-letter code and a 4-digit PIN and you're talking.
-No accounts, no install.
+No accounts, no install. Live at squack.gg (soon).
 
 Work in progress.
 
