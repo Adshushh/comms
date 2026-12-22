@@ -469,15 +469,23 @@ test("a client that stops reading is dropped, not buffered forever", async (t) =
   const last = senders.at(-1);
   const { id } = await last.next(); // peer-joined
 
-  // Fill the network's own buffers (about 10 MB) until the server has to wait.
-  const data = "x".repeat(15 * 1024);
-  for (let i = 0; i < 180; i++) for (const s of senders) s.send({ type: "signal", to: id, data });
-  await new Promise((r) => setTimeout(r, 1000));
+  // Still connected at first: the name is taken.
   const early = await joinRoom(t, url, host.code, host.pin, "Stuck");
-  assert.equal(early.reply.error, "NAME_TAKEN", "still connected at first");
+  assert.equal(early.reply.error, "NAME_TAKEN");
 
-  // Once dropped, the seat counts as away, so the name can be taken back.
-  await new Promise((r) => setTimeout(r, 11_000));
-  const later = await joinRoom(t, url, host.code, host.pin, "Stuck");
-  assert.equal(later.reply.type, "joined");
+  // Keep sending. The network's own buffers fill up first (tens of MB), then
+  // the server has to wait, and gives up on them after 10 s. Their seat then
+  // counts as away, so the name can be taken back.
+  const data = "x".repeat(15 * 1024);
+  const flood = (n) => {
+    for (let i = 0; i < n; i++) for (const s of senders) s.send({ type: "signal", to: id, data });
+  };
+  flood(180); // just under the 200-message burst, then just under 50 a second
+  let reply;
+  for (let second = 0; second < 40 && reply?.type !== "joined"; second++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    flood(45);
+    reply = (await joinRoom(t, url, host.code, host.pin, "Stuck")).reply;
+  }
+  assert.equal(reply.type, "joined", "never dropped");
 });
