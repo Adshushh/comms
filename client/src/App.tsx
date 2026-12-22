@@ -69,9 +69,12 @@ export default function App() {
 
   // Keep the mic/speaker lists fresh when a headset is plugged in or out.
   useEffect(() => {
+    // No mediaDevices on plain-http pages (browsers hide the mic API there).
+    const media = navigator.mediaDevices
+    if (!media) return
     const refresh = () => void listDevices().then(setDevices)
-    navigator.mediaDevices.addEventListener('devicechange', refresh)
-    return () => navigator.mediaDevices.removeEventListener('devicechange', refresh)
+    media.addEventListener('devicechange', refresh)
+    return () => media.removeEventListener('devicechange', refresh)
   }, [])
 
   // Whether the mic actually sends. Muted always wins (also when the host

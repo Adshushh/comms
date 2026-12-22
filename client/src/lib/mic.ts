@@ -9,6 +9,7 @@
  */
 export async function getMic(deviceId = ''): Promise<MediaStream | null> {
   try {
+    // Missing on plain-http pages: the try/catch turns that into "no mic".
     return await navigator.mediaDevices.getUserMedia({
       audio: {
         // "ideal": use that mic if it's still plugged in, otherwise any.
@@ -31,6 +32,8 @@ export type Devices = { inputs: MediaDeviceInfo[]; outputs: MediaDeviceInfo[] }
  * after mic permission is granted; before that the list is nearly empty.
  */
 export async function listDevices(): Promise<Devices> {
+  // Browsers hide the whole mic API on plain-http pages (not localhost).
+  if (!navigator.mediaDevices) return { inputs: [], outputs: [] }
   const all = await navigator.mediaDevices.enumerateDevices()
   return {
     inputs: all.filter((d) => d.kind === 'audioinput' && d.label),
