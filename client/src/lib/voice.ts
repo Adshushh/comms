@@ -1,6 +1,8 @@
 import { getMic } from './mic'
 import type { IceServer, PeerId } from './protocol'
+import { tuneForVoice } from './sdp'
 import { readStored } from './storage'
+import { Volume } from './volume'
 
 /**
  * The voice "mesh": one RTCPeerConnection (a direct audio line) to every
@@ -31,16 +33,30 @@ const REDIAL_FAILED_MS = 1000
 /** ...or went quiet. Short dropouts heal by themselves, so give those a chance. */
 const REDIAL_QUIET_MS = 5000
 
+/**
+ * Sound quality, in bits per second (browsers default to about 32k). Every
+ * packet also carries a copy of the one before (see preferBackupCopies), so
+ * the real cost is a bit over double. Everyone uploads one stream per other
+ * person, so lines made in a big room get the smaller number. (Fixed when the
+ * line is made: Chrome takes a later setParameters({ maxBitrate }) to include
+ * packet overhead, and turned 32k into 18k.) Mind the relay's cap of 16 KB/s
+ * per stream (max-bps in deploy/turnserver.conf) before raising it.
+ */
+const SMALL_ROOM_BITRATE = 48_000
+const BIG_ROOM_BITRATE = 32_000
+/** Up to this many other people is a small room. */
+const SMALL_ROOM_LINES = 3
+
 type Line = {
   pc: RTCPeerConnection
   /** The call this line was made for (see SignalData). */
   call: string | undefined
   /** We called, and they haven't answered yet. */
   calling: boolean
-  /** Keeps their audio flowing (muted: the sound itself comes out of `gain`). */
+  /** Keeps their audio flowing (muted: the sound itself comes out of `volume`). */
   audio: HTMLAudioElement
   /** Their volume knob, once their audio has arrived. */
-  gain: GainNode | null
+  volume: Volume | null
   /** ICE candidates that arrived before their offer/answer: used once it's in. */
   early: RTCIceCandidateInit[]
 }
@@ -56,12 +72,12 @@ export class Voice {
   /** Our mic, or null if we couldn't get one (listen-only). */
   private mic: MediaStream | null
   /**
-   * The mic goes mic → knob (micGain) → `sending`, and `sending` is what
+   * The mic goes mic → knob (micVolume) → `sending`, and `sending` is what
    * everyone receives. Swapping mics only changes the start of that chain,
    * so the lines to other people never need touching.
    */
   private micSource: MediaStreamAudioSourceNode | null = null
-  private micGain: GainNode
+  private micVolume: Volume
   private sending: MediaStream | null = null
   private muted = false
   /** Counts mic switches, so only the latest one takes effect. */
@@ -83,10 +99,10 @@ export class Voice {
   ) {
     this.myId = myId
     this.mic = mic
-    this.micGain = this.ctx.createGain()
+    const out = this.ctx.createMediaStreamDestination()
+    out.channelCount = 1 // a voice is mono: don't spend bits on two channels
+    this.micVolume = new Volume(this.ctx, out)
     if (mic) {
-      const out = this.ctx.createMediaStreamDestination()
-      this.micGain.connect(out)
       this.sending = out.stream
       this.plugIn(mic)
     }
@@ -104,7 +120,7 @@ export class Voice {
 
   /** How loud your mic is sent: 0–200 (%). */
   setMicVolume(percent: number) {
-    this.micGain.gain.value = Math.max(0, Math.min(200, percent)) / 100
+    this.micVolume.set(Math.max(0, Math.min(200, percent)) / 100)
   }
 
   /** Switch to another microphone. Returns false if it can't be opened. */
@@ -134,8 +150,7 @@ export class Voice {
   setVolume(id: PeerId, percent: number) {
     const v = Math.max(0, Math.min(200, percent)) / 100
     this.volumes.set(id, v)
-    const gain = this.lines.get(id)?.gain
-    if (gain) gain.gain.value = v
+    this.lines.get(id)?.volume?.set(v)
   }
 
   /** Call someone (dropping any line we already had with them). */
@@ -143,6 +158,7 @@ export class Voice {
     this.hangUp(id, true)
     const line = this.open(id, newCallId(), true)
     const { pc, call } = line
+    preferBackupCopies(pc)
     const offer = await pc.createOffer()
     // They called us meanwhile and won, or they left: this line is gone.
     if (this.lines.get(id) !== line) return
@@ -169,7 +185,8 @@ export class Voice {
       this.hangUp(from, true)
       line = this.open(from, data.call, false)
       const { pc } = line
-      await pc.setRemoteDescription(data.sdp)
+      await pc.setRemoteDescription(this.tuned(data.sdp))
+      preferBackupCopies(pc)
       await pc.setLocalDescription(await pc.createAnswer())
       this.sendSignal(from, { sdp: pc.localDescription!.toJSON(), call: data.call })
       await this.addEarly(line)
@@ -181,7 +198,7 @@ export class Voice {
     if ('sdp' in data) {
       if (!line.calling) return // already answered
       line.calling = false
-      await line.pc.setRemoteDescription(data.sdp)
+      await line.pc.setRemoteDescription(this.tuned(data.sdp))
       await this.addEarly(line)
     } else if (line.pc.remoteDescription) {
       await line.pc.addIceCandidate(data.candidate)
@@ -200,7 +217,7 @@ export class Voice {
     const line = this.lines.get(id)
     if (!line) return
     line.pc.close()
-    line.gain?.disconnect()
+    line.volume?.disconnect()
     line.audio.srcObject = null
     this.lines.delete(id)
     if (!keepVolume) this.volumes.delete(id)
@@ -247,7 +264,13 @@ export class Voice {
     for (const track of mic.getAudioTracks()) track.enabled = !this.muted
     this.micSource?.disconnect()
     this.micSource = this.ctx.createMediaStreamSource(mic)
-    this.micSource.connect(this.micGain)
+    this.micSource.connect(this.micVolume.input)
+  }
+
+  /** Their offer or answer, with our voice settings added (see lib/sdp.ts). */
+  private tuned({ type, sdp }: RTCSessionDescriptionInit): RTCSessionDescriptionInit {
+    const small = this.lines.size <= SMALL_ROOM_LINES
+    return { type, sdp: sdp && tuneForVoice(sdp, small ? SMALL_ROOM_BITRATE : BIG_ROOM_BITRATE) }
   }
 
   /** Make a new line to `id`. */
@@ -262,7 +285,7 @@ export class Voice {
     const audio = new Audio()
     audio.autoplay = true
     audio.muted = true
-    const line: Line = { pc, call, calling, audio, gain: null, early: [] }
+    const line: Line = { pc, call, calling, audio, volume: null, early: [] }
     this.lines.set(id, line)
 
     // Send our mic down this line. With no mic, still ask to *receive* audio.
@@ -300,10 +323,10 @@ export class Voice {
       const stream = e.streams[0] ?? new MediaStream([e.track])
       audio.srcObject = stream
       void audio.play().catch(() => {})
-      line.gain?.disconnect()
-      line.gain = this.ctx.createGain()
-      line.gain.gain.value = this.volumes.get(id) ?? 1
-      this.ctx.createMediaStreamSource(stream).connect(line.gain).connect(this.ctx.destination)
+      line.volume?.disconnect()
+      line.volume = new Volume(this.ctx, this.ctx.destination)
+      line.volume.set(this.volumes.get(id) ?? 1)
+      this.ctx.createMediaStreamSource(stream).connect(line.volume.input)
       this.onAudio(id, stream)
     }
 
@@ -314,4 +337,25 @@ export class Voice {
 /** Random, so two calls never share an id. */
 function newCallId(): string {
   return Math.random().toString(36).slice(2)
+}
+
+/**
+ * Ask the other side to send every bit of sound twice: each packet also
+ * carries a copy of the previous one ("RED", redundant audio). A lost packet
+ * then costs nothing, because the next one brings its sound along. Measured
+ * with 10% of packets lost: missing sound went from 6.7% to 0.6%.
+ *
+ * Called just before making an offer or answer. Browsers that don't know RED
+ * simply carry on without it.
+ */
+function preferBackupCopies(pc: RTCPeerConnection) {
+  const codecs = RTCRtpReceiver.getCapabilities?.('audio')?.codecs ?? []
+  const isRed = (c: { mimeType: string }) => c.mimeType.toLowerCase() === 'audio/red'
+  if (!codecs.some(isRed)) return
+  const redFirst = [...codecs.filter(isRed), ...codecs.filter((c) => !isRed(c))]
+  try {
+    for (const t of pc.getTransceivers()) t.setCodecPreferences(redFirst)
+  } catch {
+    // The usual order works too.
+  }
 }

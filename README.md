@@ -35,6 +35,7 @@ Press **CREATE ROOM** and you get a code like `KXMRP` and a PIN like `4821`. Sen
 |:--|:--|
 | **0.6 s** | from pressing GO to hearing audio, on a direct connection |
 | **1.0 s** | the same, with all audio forced through the relay |
+| **0.6%** | of the sound goes missing when the network loses 10% of packets (it was 6.7%) |
 | **5.4 MiB** | server memory with 16 people connected |
 | **31 MB** | server Docker image |
 | **79 KB** | JavaScript sent to the browser (gzipped) |
@@ -44,6 +45,7 @@ Press **CREATE ROOM** and you get a code like `KXMRP` and a PIN like `4821`. Sen
 <br>
 
 - **Join time:** median of 15 joins each way, on the live site in Mumbai. Two headless Chromium sessions with fake microphones ran on one laptop in India, timed from submitting the form until the first audio was decoded. Direct: 592 ms (544 to 3822, with one slow outlier). Relayed: 1020 ms (930 to 1301). Both ends shared a laptop, so the direct figure doesn't include internet travel time between two homes.
+- **Lost sound:** two Chromium sessions through a local proxy adding 25 ms of delay, about 12 ms of jitter and 10% packet loss. The figure is the share of audio the browser had to make up. Before and after were measured the same way.
 - **Memory:** resident memory of the Rust process with 16 scripted users in rooms. It was 2.4 MiB with nobody connected.
 
 </details>
@@ -148,6 +150,8 @@ A 4-digit PIN has only 10,000 combinations, so the server does the heavy lifting
 **Then my fix made it worse.** I capped the relay's total bandwidth to protect the bill. coturn reserves the full allowance for every slot up front, so the whole server was left with 10 slots.
 
 **Background tabs lost their room.** Chrome can slow a hidden tab's timers to about one a minute. "Retry for 20 seconds" then meant "retry once and give up". It counts attempts now, not seconds.
+
+**Better audio made bad networks worse, at first.** I turned on RED, where every packet carries a copy of the one before, so a lost packet costs nothing. Lost sound dropped tenfold, but a stream that should use 110 kbps used 530. When Chrome sees loss, it sends empty filler to test the bandwidth. That's useful for video and pure waste for a fixed-rate voice, so it's [switched off](client/src/lib/sdp.ts).
 
 **The page was blank on the first deploy.** Browsers remove the microphone API completely on plain `http://`, so the code crashed on something that always existed on localhost.
 
