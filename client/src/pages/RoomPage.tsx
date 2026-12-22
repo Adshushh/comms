@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import BackButton from '../components/BackButton'
 import type { PeerId } from '../lib/protocol'
 import type { Room } from '../lib/room'
@@ -215,18 +215,11 @@ export default function RoomPage(props: Props) {
             {ptt ? (
               // Push-to-talk: hold the button (handy on phones, no keyboard).
               // Holding unmutes you if you were muted (see talk() in App).
-              <button
-                className={styles.mic}
-                onPointerDown={() => props.onTalk(true)}
-                onPointerUp={() => props.onTalk(false)}
-                onPointerLeave={() => props.onTalk(false)}
-                onPointerCancel={() => props.onTalk(false)}
-                onContextMenu={(e) => e.preventDefault()} // long-press menu on phones
-                aria-label="Hold to talk"
-              >
-                <MicIcon off={room.myMuted || !props.talking} />
-                <span className={styles.micHint}>{`HOLD ${keyName(ptt)}`}</span>
-              </button>
+              <HoldToTalk
+                off={room.myMuted || !props.talking}
+                hint={`HOLD ${keyName(ptt)}`}
+                onTalk={props.onTalk}
+              />
             ) : (
               <button
                 className={styles.mic}
@@ -259,6 +252,44 @@ export default function RoomPage(props: Props) {
         )}
       </footer>
     </main>
+  )
+}
+
+/** The mic button in push-to-talk mode: talking only while it's held down. */
+function HoldToTalk(props: { off: boolean; hint: string; onTalk: (talking: boolean) => void }) {
+  const { onTalk } = props
+  const held = useRef(false)
+
+  function hold(on: boolean) {
+    if (on === held.current) return
+    held.current = on
+    onTalk(on)
+  }
+
+  // The button can vanish while it's held (LEAVE ROOM? or RECONNECTING takes
+  // its place). It then never hears you let go, so stop talking right away.
+  // An effect's returned function runs when the component is removed.
+  useEffect(
+    () => () => {
+      if (held.current) onTalk(false)
+      held.current = false
+    },
+    [onTalk],
+  )
+
+  return (
+    <button
+      className={styles.mic}
+      onPointerDown={() => hold(true)}
+      onPointerUp={() => hold(false)}
+      onPointerLeave={() => hold(false)}
+      onPointerCancel={() => hold(false)}
+      onContextMenu={(e) => e.preventDefault()} // long-press menu on phones
+      aria-label="Hold to talk"
+    >
+      <MicIcon off={props.off} />
+      <span className={styles.micHint}>{props.hint}</span>
+    </button>
   )
 }
 

@@ -20,8 +20,16 @@ type TabMsg =
   | { type: 'take'; code: string } // "I'd like your seat"
   | ({ type: 'seat'; code: string } & Seat) // "here's my ticket"
 
-// Older browsers without it simply skip the check.
-const channel = 'BroadcastChannel' in window ? new BroadcastChannel('squack-tabs') : null
+// Older browsers without it, or with site storage blocked, skip the check.
+const channel = openChannel()
+
+function openChannel(): BroadcastChannel | null {
+  try {
+    return new BroadcastChannel('squack-tabs')
+  } catch {
+    return null
+  }
+}
 
 /** The room this tab is in, and its seat. */
 let current: ({ code: string } & Seat) | null = null

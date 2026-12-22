@@ -1,6 +1,8 @@
 // Settings from the gear menu, remembered in the browser between visits
 // (like the username). Only this browser knows them; nothing goes to the server.
 
+import { readStored, store } from './storage'
+
 export type Settings = {
   /** How loud your mic is sent, 0–200 (%). */
   micVolume: number
@@ -27,14 +29,14 @@ const DEFAULTS: Settings = {
 
 export function loadSettings(): Settings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }
+    return { ...DEFAULTS, ...JSON.parse(readStored(KEY) ?? '{}') }
   } catch {
     return DEFAULTS // unreadable: start fresh
   }
 }
 
 export function saveSettings(settings: Settings) {
-  localStorage.setItem(KEY, JSON.stringify(settings))
+  store(KEY, JSON.stringify(settings))
 }
 
 /** "KeyV" → "V", "Digit1" → "1", "Space" → "SPACE": how a key is shown on screen. */

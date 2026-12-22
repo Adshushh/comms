@@ -40,6 +40,9 @@ export default function App() {
   // Whether we've made it into a room on this connection. A ref, not state,
   // because the message handler needs the current value right away.
   const inRoom = useRef(false)
+  // Goes up each time voice starts or stops. startVoice waits for the mic
+  // popup; if this changed meanwhile, that mic belongs to a room we've left.
+  const voiceRun = useRef(0)
   // Voice: the audio lines to everyone, and who's talking.
   const voice = useRef<Voice | null>(null)
   const detector = useRef<SpeakingDetector | null>(null)
@@ -168,6 +171,7 @@ export default function App() {
 
   /** Back to the home page, closing the connection, with an optional message. */
   function goHome(message = '') {
+    voiceRun.current++
     voice.current?.close() // hangs up and turns the mic off
     voice.current = null
     setVoiceReady(false)
@@ -198,9 +202,10 @@ export default function App() {
     // Read straight from storage: this runs inside an older closure, so the
     // `settings` state here could be out of date.
     const saved = loadSettings()
+    const run = ++voiceRun.current
     const mic = await getMic(saved.inputId)
-    if (!inRoom.current) {
-      // Left while the mic popup was open.
+    if (run !== voiceRun.current) {
+      // Left (or left and entered another room) while the mic popup was open.
       for (const t of mic?.getTracks() ?? []) t.stop()
       return
     }
@@ -217,6 +222,7 @@ export default function App() {
     const speakingNow = new SpeakingDetector(setSpeaking)
     detector.current = speakingNow
     voice.current = new Voice(
+      myId,
       mic,
       iceServers,
       (to, data) => conn.current?.send({ type: 'signal', to, data }),
@@ -327,6 +333,7 @@ export default function App() {
         if (resume) setScheme(resume.scheme)
         else setScheme(loadSettings().theme ?? 'dark')
         rejoining.current = false
+        setReconnecting(false) // dropped while the mic popup was still open
         setResume(null)
         setRoom({
           code: msg.code,

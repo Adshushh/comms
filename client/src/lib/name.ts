@@ -1,5 +1,7 @@
 // The username, remembered in the browser between visits.
 
+import { readStored, store } from './storage'
+
 const KEY = 'squack:name'
 /** Same limit the server enforces. */
 export const MAX_NAME_LENGTH = 12
@@ -17,10 +19,10 @@ export function cleanName(raw: string): string {
 
 /** The username used last time, or '' on a first visit. */
 export function loadName(): string {
-  return cleanName(localStorage.getItem(KEY) ?? '')
+  return cleanName(readStored(KEY) ?? '')
 }
 
 /** Remember the username for next time (localStorage survives closing the tab). */
 export function saveName(name: string) {
-  localStorage.setItem(KEY, cleanName(name))
+  store(KEY, cleanName(name))
 }

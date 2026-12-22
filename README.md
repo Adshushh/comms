@@ -173,8 +173,8 @@ Tests:
 
 ```bash
 cd server
-cargo test                                               # 52 unit tests
-cargo build && node --test scripts/signaling.test.mjs    # 23 end-to-end tests
+cargo test                                               # 53 unit tests
+cargo build && node --test scripts/signaling.test.mjs    # 25 end-to-end tests
 ```
 
 <details>
