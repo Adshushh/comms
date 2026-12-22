@@ -1,3 +1,4 @@
+name: squack
 # The whole app: two boxes on one private network.
 services:
   # The Rust signaling server. No "ports:", so it's only reachable
