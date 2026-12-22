@@ -7,6 +7,7 @@ import { updateRoom, type Room } from './lib/room'
 import { loadSettings, saveSettings, type Settings } from './lib/settings'
 import { SpeakingDetector } from './lib/speaking'
 import { INVITE } from './lib/invite'
+import { clearSeat, loadSeat, saveSeat } from './lib/resume'
 import { inRoomElsewhere, setTabRoom, takeSeat } from './lib/tabs'
 import { Voice, type SignalData } from './lib/voice'
 import Home from './pages/Home'
@@ -30,6 +31,9 @@ export default function App() {
   // Opened from an invite link? Used once: after you've been in the room,
   // going home shows the normal CREATE / JOIN page.
   const [invite, setInvite] = useState(INVITE)
+  // Reloaded while in a room: this tab's seat, to take straight back (see
+  // lib/resume.ts). Read once; an invite link in the address bar wins.
+  const [resume, setResume] = useState(() => (INVITE ? null : loadSeat()))
   // useRef holds a value that isn't drawn on screen, so changing it doesn't
   // re-render. Good for the connection object itself.
   const conn = useRef<Connection | null>(null)
@@ -65,6 +69,36 @@ export default function App() {
   const micLevel = useCallback(() => {
     const id = myIdRef.current
     return id === null ? 0 : (detector.current?.level(id) ?? 0)
+  }, [])
+
+  // Remember our seat in this tab, so a reload can take it back.
+  useEffect(() => {
+    const s = seat.current
+    if (room && s) saveSeat({ ...s, name: myNameRef.current, scheme })
+  }, [room, scheme])
+
+  // After a reload: rejoin with the saved ticket (no PIN, same name and host
+  // role). A ref guard, because React runs mount effects twice in dev.
+  const resumeStarted = useRef(false)
+  useEffect(() => {
+    if (!resume || resumeStarted.current) return
+    resumeStarted.current = true
+    void (async () => {
+      // Another tab already in that room (e.g. a duplicated tab, which copies
+      // sessionStorage): don't take its seat behind its back.
+      if (await inRoomElsewhere(resume.code)) {
+        clearSeat()
+        setResume(null)
+        return
+      }
+      setMyName(resume.name)
+      myNameRef.current = resume.name
+      setScheme(resume.scheme)
+      rejoining.current = true
+      void connect({ type: 'rejoin', code: resume.code, ticket: resume.ticket })
+    })()
+    // Runs once, at start-up.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Keep the mic/speaker lists fresh when a headset is plugged in or out.
@@ -149,6 +183,8 @@ export default function App() {
     rejoining.current = false
     setReconnecting(false)
     setTabRoom(null)
+    clearSeat()
+    setResume(null)
     setRoom(null)
     setBusy(false)
     setError(message)
@@ -281,7 +317,11 @@ export default function App() {
           voice.current.rejoined(ids, msg.iceServers)
           break
         }
-        setScheme(loadSettings().theme ?? 'dark')
+        // After a reload we came in through rejoin: keep the room's colours.
+        if (resume) setScheme(resume.scheme)
+        else setScheme(loadSettings().theme ?? 'dark')
+        rejoining.current = false
+        setResume(null)
         setRoom({
           code: msg.code,
           myId: msg.id,
@@ -305,9 +345,10 @@ export default function App() {
       case 'error':
         // Errors during create/join send you back to try again. (Once in a
         // room, errors only come from host actions; those come later.)
-        if (!inRoom.current) goHome(ERROR_TEXT[msg.error])
-        // Couldn't rejoin (we were away too long and the seat is gone).
-        else if (rejoining.current) goHome('Connection lost')
+        // Couldn't rejoin (away too long, so the seat is gone).
+        if (rejoining.current)
+          goHome(inRoom.current ? 'Connection lost' : "Couldn't get back into the room")
+        else if (!inRoom.current) goHome(ERROR_TEXT[msg.error])
         break
       case 'replaced':
         goHome('You opened this room in another tab')
@@ -421,6 +462,10 @@ export default function App() {
       />
     )
   }
+
+  // Getting back into the room after a reload: a blank moment, not a flash
+  // of the home page.
+  if (resume) return null
 
   return (
     <>
