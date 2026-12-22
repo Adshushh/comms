@@ -1,4 +1,9 @@
-<a href="https://squackroom.duckdns.org"><img src="docs/banner.svg" alt="SQUACK. 5 letters. 4 digits. You're talking." width="100%"></a>
+<a href="https://squackroom.duckdns.org">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.svg">
+    <img src="docs/banner-light.svg" alt="SQUACK. Voice rooms in the browser. 5 letters. 4 digits. Talk." width="100%">
+  </picture>
+</a>
 
 <div align="center">
 
@@ -214,5 +219,7 @@ deploy/    coturn settings and the deploy script
 **[SQUACKROOM.DUCKDNS.ORG](https://squackroom.duckdns.org)**
 
 <sub>Make a room. Send the link. Talk.</sub>
+
+<sub>[MIT license](LICENSE)</sub>
 
 </div>
