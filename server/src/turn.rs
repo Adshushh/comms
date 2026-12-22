@@ -12,7 +12,9 @@
 //! coturn recomputes the password with the same secret and refuses expired
 //! usernames, so a leaked login stops working by itself.
 //!
-//! Without those settings (your laptop, the tests) it falls back to Google's
+//! Cloudflare's relay goes first when it's set up (see `cloudflare.rs`).
+//!
+//! Without any of those settings (your laptop, the tests) it falls back to Google's
 //! public STUN server and there is no relay.
 
 use crate::protocol::IceServer;
@@ -57,6 +59,9 @@ pub fn init() -> bool {
 
 /// The `iceServers` to hand a browser that just entered a room.
 pub fn ice_servers() -> Vec<IceServer> {
+    if let Some(servers) = crate::cloudflare::ice_servers() {
+        return servers;
+    }
     let user_id = format!("{:08x}", rand::rng().random::<u32>());
     ice_servers_with(
         CONFIG.get().and_then(Option::as_ref),

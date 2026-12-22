@@ -141,7 +141,7 @@ A 4-digit PIN has only 10,000 combinations, so the server does the heavy lifting
 - **Relay logins** are signed, made fresh for each person, and expire after 24 hours. The relay won't reach into the private network around it, including the cloud metadata service.
 - **The browser** enforces a strict Content-Security-Policy, and other websites can't open connections to the server.
 
-**Good to know:** direct connections mean the people in your room can see your IP address, as with any peer-to-peer call.
+**Hiding your IP:** direct connections mean the people in your room can see your IP address, as with any peer-to-peer call. **HIDE MY IP** in the settings sends your voice through the relay instead, so they only see the relay's address. It can add some delay, and it can't take back an address someone has already seen. The relay is Cloudflare's when a key is set, with my own coturn as the fallback.
 
 ## Things that broke, and what they taught me
 

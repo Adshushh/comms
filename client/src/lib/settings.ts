@@ -15,6 +15,8 @@ export type Settings = {
   pushToTalk: boolean
   /** Which key, as KeyboardEvent.code ("Space", "KeyV", ...). */
   pttKey: string
+  /** Send all audio through the relay, so people in the room see its address and not yours. */
+  hideIp: boolean
 }
 
 const KEY = 'squack:settings'
@@ -25,6 +27,7 @@ const DEFAULTS: Settings = {
   theme: null,
   pushToTalk: false,
   pttKey: 'Space',
+  hideIp: false,
 }
 
 export function loadSettings(): Settings {

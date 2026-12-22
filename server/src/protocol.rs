@@ -165,7 +165,7 @@ pub struct PeerInfo {
 
 /// Same shape as the browser's `RTCIceServer`, so the client can pass it
 /// straight to `new RTCPeerConnection({ iceServers })`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IceServer {
     pub urls: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

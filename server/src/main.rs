@@ -4,6 +4,7 @@
 //! rooms in memory. This file is the networking; the room rules live in
 //! `rooms.rs`.
 
+mod cloudflare;
 mod limits;
 mod protocol;
 mod proxy;
@@ -55,6 +56,9 @@ async fn main() {
         tracing::info!("TURN on: browsers get our own STUN/TURN server");
     } else {
         tracing::info!("TURN off (no TURN_SECRET/TURN_HOST): public STUN only");
+    }
+    if cloudflare::start() {
+        tracing::info!("asking Cloudflare for relay logins");
     }
     let trust_proxy = proxy::trust_proxy_from_env();
     if trust_proxy {

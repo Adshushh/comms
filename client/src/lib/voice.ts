@@ -1,7 +1,7 @@
 import { getMic } from './mic'
 import type { IceServer, PeerId } from './protocol'
 import { tuneForVoice } from './sdp'
-import { readStored } from './storage'
+import { withoutMyIp } from './hideip'
 import { Volume } from './volume'
 
 /**
@@ -83,6 +83,8 @@ export class Voice {
   /** Counts mic switches, so only the latest one takes effect. */
   private micSwitch = 0
   private closed = false
+  /** "Hide my IP": only ever use the relay (see lib/hideip.ts). */
+  private hideIp: boolean
   private myId: PeerId
   private iceServers: IceServer[]
   /** Sends a `signal` to one person through the server. */
@@ -94,6 +96,7 @@ export class Voice {
     myId: PeerId,
     mic: MediaStream | null,
     iceServers: IceServer[],
+    hideIp: boolean,
     sendSignal: (to: PeerId, data: SignalData) => void,
     onAudio: (id: PeerId, stream: MediaStream) => void,
   ) {
@@ -107,7 +110,11 @@ export class Voice {
       this.plugIn(mic)
     }
     this.iceServers = iceServers
-    this.sendSignal = sendSignal
+    this.hideIp = hideIp
+    this.sendSignal = (to, data) => {
+      const safe = this.hideIp ? withoutMyIp(data) : data
+      if (safe) sendSignal(to, safe)
+    }
     this.onAudio = onAudio
     this.wake()
     document.addEventListener('pointerdown', this.wake)
@@ -151,6 +158,20 @@ export class Voice {
     const v = Math.max(0, Math.min(200, percent)) / 100
     this.volumes.set(id, v)
     this.lines.get(id)?.volume?.set(v)
+  }
+
+  /** Is there a relay to hide behind? (Not when running locally without coturn.) */
+  get canHideIp(): boolean {
+    return this.iceServers.some((s) => s.urls.some((url) => /^turns?:/.test(url)))
+  }
+
+  /** Hide (or stop hiding) your IP. Every line is made again, so the sound drops for a moment. */
+  setHideIp(hide: boolean) {
+    if (hide === this.hideIp) return
+    this.hideIp = hide
+    for (const id of [...this.lines.keys()]) {
+      this.call(id).catch((e) => console.warn('call failed', e))
+    }
   }
 
   /** Call someone (dropping any line we already had with them). */
@@ -275,12 +296,9 @@ export class Voice {
 
   /** Make a new line to `id`. */
   private open(id: PeerId, call: string | undefined, calling: boolean): Line {
-    // Testing switch: localStorage 'squack:relay' = '1' sends everything
-    // through the TURN relay, never directly (later: a "hide my IP" setting).
-    const relayOnly = readStored('squack:relay') === '1'
     const pc = new RTCPeerConnection({
       iceServers: this.iceServers,
-      iceTransportPolicy: relayOnly ? 'relay' : 'all',
+      iceTransportPolicy: this.hideIp ? 'relay' : 'all',
     })
     const audio = new Audio()
     audio.autoplay = true

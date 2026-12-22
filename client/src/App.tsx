@@ -53,6 +53,7 @@ export default function App() {
   const [volumes, setVolumes] = useState<Record<PeerId, number>>({})
   // The gear menu's settings (remembered in this browser), plus what it lists.
   const [settings, setSettings] = useState(loadSettings)
+  const [canHideIp, setCanHideIp] = useState(true)
   const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [] })
   const [hasMic, setHasMic] = useState(false)
   // True once the mic and Voice are set up (so the mute effect below re-runs then).
@@ -225,6 +226,7 @@ export default function App() {
       myId,
       mic,
       iceServers,
+      saved.hideIp,
       (to, data) => conn.current?.send({ type: 'signal', to, data }),
       (id, stream) => speakingNow.add(id, stream),
     )
@@ -233,6 +235,7 @@ export default function App() {
     // Watch what we actually send (after the mic volume), for our own name and the level bar.
     if (voice.current.outgoing) speakingNow.add(myId, voice.current.outgoing)
     if (import.meta.env.DEV) Object.assign(window, { squackVoice: voice.current }) // for testing
+    setCanHideIp(voice.current.canHideIp)
     setVoiceReady(true) // the effect above now sets the mic on/off
 
     for (const { from, data } of early.current.splice(0)) handleSignal(from, data)
@@ -439,6 +442,7 @@ export default function App() {
     if (change.micVolume !== undefined) voice.current?.setMicVolume(change.micVolume)
     if (change.inputId !== undefined) void voice.current?.setInput(change.inputId)
     if (change.outputId !== undefined) voice.current?.setOutput(change.outputId).catch(() => {})
+    if (change.hideIp !== undefined) voice.current?.setHideIp(change.hideIp)
     if (change.theme) setScheme(change.theme)
   }
 
@@ -457,6 +461,7 @@ export default function App() {
             devices={devices}
             hasMic={hasMic}
             canPickSpeaker={canPickSpeaker}
+            canHideIp={canHideIp}
             micLevel={micLevel}
             onChange={changeSettings}
           />
