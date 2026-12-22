@@ -55,7 +55,10 @@ export default function Home({ busy, error, onClearError, onCreate, onJoin, invi
             onClick={() => setOpen('create')}
             tabIndex={open ? -1 : 0}
           >
-            <span className={styles.label}>CREATE ROOM</span>
+            <span className={styles.label}>
+              CREATE <br />
+              ROOM
+            </span>
           </button>
         )}
       </section>
@@ -79,7 +82,10 @@ export default function Home({ busy, error, onClearError, onCreate, onJoin, invi
             onClick={() => setOpen('join')}
             tabIndex={open ? -1 : 0}
           >
-            <span className={styles.label}>JOIN ROOM</span>
+            <span className={styles.label}>
+              JOIN <br />
+              ROOM
+            </span>
           </button>
         )}
       </section>
