@@ -1,5 +1,5 @@
-# CI: check every push and pull request on GitHub's machines.
-# Three jobs run side by side; the commit gets a green tick only if all pass.
+# CI/CD: check every push and pull request on GitHub's machines, and deploy
+# `main` to the server once every check has passed.
 name: CI
 
 on:
@@ -11,10 +11,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch cancels the older, still-running check.
+# On a pull request, a newer push cancels the older, still-running check.
+# On main nothing is cancelled: stopping a deploy halfway would be worse.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Rust signaling server: formatting, lints, unit tests, end-to-end tests.
@@ -65,3 +66,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose build
+
+  # Deploy: only for pushes to main, and only after all three checks pass.
+  # It SSHes in with a key the server locks to deploy/deploy.sh, which pulls
+  # main from GitHub and rebuilds. Pull requests never get these secrets.
+  deploy:
+    needs: [server, client, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Shows up as "production" on GitHub, with a link to the live site.
+    environment:
+      name: production
+      url: https://squackroom.duckdns.org
+    # One deploy at a time; a newer one waits for the running one to finish.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - name: Deploy over SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # Only talk to the server whose fingerprint we saved (no impostors).
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "ubuntu@$DEPLOY_HOST"
+      - name: Check the site answers
+        run: curl -fsS -o /dev/null --retry 10 --retry-delay 3 --retry-all-errors https://squackroom.duckdns.org/
