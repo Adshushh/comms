@@ -85,6 +85,25 @@ export default function App() {
     voice.current?.setMuted(micOff)
   }, [micOff, voiceReady])
 
+  // Push-to-talk: holding the key (or the mic button) is a clear "I want to
+  // talk", so if you're muted (by yourself or the host) it unmutes you first.
+  // With no mic there's nothing to send, so it stays a no-op.
+  // Refs, so the key listener below always sees the latest values.
+  const mutedRef = useRef(myMuted)
+  const hasMicRef = useRef(hasMic)
+  useEffect(() => {
+    mutedRef.current = myMuted
+    hasMicRef.current = hasMic
+  }, [myMuted, hasMic])
+  const talk = useCallback((on: boolean) => {
+    if (on && mutedRef.current && hasMicRef.current) {
+      mutedRef.current = false
+      conn.current?.send({ type: 'mute', muted: false }) // the server tells everyone else
+      setRoom((r) => r && { ...r, myMuted: false })
+    }
+    setTalking(on)
+  }, [])
+
   // Push-to-talk key: held = talking. Only while in a room with it turned on.
   const inARoom = room !== null
   useEffect(() => {
@@ -93,15 +112,15 @@ export default function App() {
     const down = (e: KeyboardEvent) => {
       if (e.code !== key) return
       e.preventDefault() // e.g. Space shouldn't also press a focused button
-      if (!e.repeat) setTalking(true)
+      if (!e.repeat) talk(true)
     }
     const up = (e: KeyboardEvent) => {
       if (e.code !== key) return
       e.preventDefault()
-      setTalking(false)
+      talk(false)
     }
     // Switching to another window while holding the key: stop talking.
-    const stop = () => setTalking(false)
+    const stop = () => talk(false)
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
     window.addEventListener('blur', stop)
@@ -111,7 +130,7 @@ export default function App() {
       window.removeEventListener('blur', stop)
       setTalking(false)
     }
-  }, [inARoom, settings.pushToTalk, settings.pttKey])
+  }, [inARoom, settings.pushToTalk, settings.pttKey, talk])
 
   /** Back to the home page, closing the connection, with an optional message. */
   function goHome(message = '') {
@@ -389,7 +408,7 @@ export default function App() {
         pushToTalk={settings.pushToTalk ? settings.pttKey : null}
         talking={talking}
         reconnecting={reconnecting}
-        onTalk={setTalking}
+        onTalk={talk}
         onToggleMute={() => {
           const muted = !room.myMuted
           conn.current?.send({ type: 'mute', muted }) // the server tells everyone else

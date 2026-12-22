@@ -182,21 +182,18 @@ export default function RoomPage(props: Props) {
             <span className={styles.barSlot} />
             {ptt ? (
               // Push-to-talk: hold the button (handy on phones, no keyboard).
-              // If you're muted (e.g. by the host), a tap unmutes first.
+              // Holding unmutes you if you were muted (see talk() in App).
               <button
                 className={styles.mic}
-                onClick={room.myMuted ? props.onToggleMute : undefined}
-                onPointerDown={room.myMuted ? undefined : () => props.onTalk(true)}
+                onPointerDown={() => props.onTalk(true)}
                 onPointerUp={() => props.onTalk(false)}
                 onPointerLeave={() => props.onTalk(false)}
                 onPointerCancel={() => props.onTalk(false)}
                 onContextMenu={(e) => e.preventDefault()} // long-press menu on phones
-                aria-label={room.myMuted ? 'Unmute' : 'Hold to talk'}
+                aria-label="Hold to talk"
               >
                 <MicIcon off={room.myMuted || !props.talking} />
-                <span className={styles.micHint}>
-                  {room.myMuted ? 'MUTED' : `HOLD ${keyName(ptt)}`}
-                </span>
+                <span className={styles.micHint}>{`HOLD ${keyName(ptt)}`}</span>
               </button>
             ) : (
               <button
