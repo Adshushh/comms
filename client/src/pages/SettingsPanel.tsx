@@ -78,9 +78,11 @@ export default function SettingsPanel(props: Props) {
         />
         {settings.pushToTalk && (
           <>
-            <KeyPicker value={settings.pttKey} onChange={(pttKey) => props.onChange({ pttKey })} />
+            <div className="keyboardOnly">
+              <KeyPicker value={settings.pttKey} onChange={(pttKey) => props.onChange({ pttKey })} />
+            </div>
             <span className={styles.hint}>
-              HOLD THE KEY, OR HOLD THE MIC BUTTON, TO TALK
+              HOLD <span className="keyboardOnly">THE KEY, OR HOLD </span>THE MIC BUTTON TO TALK
             </span>
           </>
         )}

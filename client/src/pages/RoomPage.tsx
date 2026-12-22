@@ -217,7 +217,7 @@ export default function RoomPage(props: Props) {
               // Holding unmutes you if you were muted (see talk() in App).
               <HoldToTalk
                 off={room.myMuted || !props.talking}
-                hint={`HOLD ${keyName(ptt)}`}
+                keyLabel={keyName(ptt)}
                 onTalk={props.onTalk}
               />
             ) : (
@@ -229,7 +229,7 @@ export default function RoomPage(props: Props) {
                 aria-keyshortcuts="M"
               >
                 <MicIcon off={room.myMuted} />
-                <span className={styles.micHint} aria-hidden="true">
+                <span className={`${styles.micHint} keyboardOnly`} aria-hidden="true">
                   M
                 </span>
               </button>
@@ -244,7 +244,7 @@ export default function RoomPage(props: Props) {
               aria-keyshortcuts="E"
             >
               <ExitIcon />
-              <span className={styles.micHint} aria-hidden="true">
+              <span className={`${styles.micHint} keyboardOnly`} aria-hidden="true">
                 E
               </span>
             </button>
@@ -256,7 +256,7 @@ export default function RoomPage(props: Props) {
 }
 
 /** The mic button in push-to-talk mode: talking only while it's held down. */
-function HoldToTalk(props: { off: boolean; hint: string; onTalk: (talking: boolean) => void }) {
+function HoldToTalk(props: { off: boolean; keyLabel: string; onTalk: (talking: boolean) => void }) {
   const { onTalk } = props
   const held = useRef(false)
 
@@ -288,7 +288,9 @@ function HoldToTalk(props: { off: boolean; hint: string; onTalk: (talking: boole
       aria-label="Hold to talk"
     >
       <MicIcon off={props.off} />
-      <span className={styles.micHint}>{props.hint}</span>
+      <span className={styles.micHint}>
+        HOLD<span className="keyboardOnly"> {props.keyLabel}</span>
+      </span>
     </button>
   )
 }

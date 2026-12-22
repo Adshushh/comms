@@ -92,3 +92,12 @@ input {
     scrollbar-color: color-mix(in srgb, var(--fg) 30%, transparent) transparent;
   }
 }
+
+/* Keyboard hints (M, E, the push-to-talk key): pointless on a phone or tablet.
+   "No hover + coarse pointer" = a touch screen, whatever its size, so a
+   narrow window on a laptop still shows them. */
+@media (hover: none) and (pointer: coarse) {
+  .keyboardOnly {
+    display: none;
+  }
+}
