@@ -276,8 +276,31 @@
   align-items: center;
   gap: 0.3rem;
   font-size: 0.95rem;
-  letter-spacing: 0.25em;
-  margin-right: -0.25em;
+}
+
+/* Code + PIN: as wide as the wider of the two; the other spreads to match. */
+.codeBlock {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.3rem;
+}
+
+/* Each letter its own box, spaced evenly edge to edge (see Spread). */
+.spread {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.25em; /* the narrowest it gets: the wide letter spacing */
+  flex: 1;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Icon inside a text button (LEAVE). */
@@ -295,43 +318,12 @@
   stroke-linejoin: round;
 }
 
-/* Bottom bar: [ space ] [ mic ] [ exit ]. The two sides are the same width,
-   so the mic stays dead centre. */
+/* Bottom bar: [ mic ] [ exit ], same size, centred together. */
 .barRow {
   display: flex;
+  justify-content: center;
   align-items: center;
   gap: 1.5rem;
-}
-
-.barSlot {
-  width: 48px;
-  height: 48px;
-}
-
-.exit {
-  position: relative; /* for the small "E" under it */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: opacity 150ms ease;
-}
-
-.exit:hover {
-  opacity: 0.6;
-}
-
-.exit svg {
-  width: 26px;
-  height: 26px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.exit:focus-visible {
-  outline: none;
 }
 
 /* Gear, top-right, for everyone. Mirrors the ← on the left. */
@@ -374,8 +366,8 @@
 
 /* The PIN under the code: a little smaller and fainter than the code itself. */
 .pin {
+  display: flex;
   font-size: 0.8rem;
-  letter-spacing: 0.25em;
   color: color-mix(in srgb, var(--fg) 75%, transparent);
 }
 
@@ -389,15 +381,21 @@
 }
 
 .codeLine {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+}
+
+/* The padlock hangs just right of the code, outside the shared width,
+   so locking doesn't shift the alignment. */
+.codeLine .lock {
+  position: absolute;
+  left: calc(100% + 0.4rem);
 }
 
 .lock {
   width: 1em;
   height: 1em;
-  margin-left: -0.15em; /* sits snug after the code's letter-spacing */
   fill: none;
   stroke: currentColor;
   stroke-width: 2.4;

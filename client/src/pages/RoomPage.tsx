@@ -101,13 +101,20 @@ export default function RoomPage(props: Props) {
       <header className={styles.bar}>
         <div className={styles.code}>
           {/* The lock shows for everyone while the host has the room locked. */}
-          <span className={styles.codeLine}>
-            {room.code}
-            {room.locked && <LockIcon />}
+          {/* Code and PIN share one width: their first and last letters line up. */}
+          <span className={styles.codeBlock}>
+            <span className={styles.codeLine}>
+              <Spread text={room.code} />
+              {room.locked && <LockIcon />}
+            </span>
+            {isHost && room.pin && (
+              <span className={styles.pin}>
+                <Spread text={`PIN ${room.pin}`} />
+              </span>
+            )}
           </span>
           {isHost && room.pin && (
             <>
-              <span className={styles.pin}>PIN {room.pin}</span>
               <HostRow
                 code={room.code}
                 pin={room.pin}
@@ -203,9 +210,8 @@ export default function RoomPage(props: Props) {
             onClose={() => setSelectedId(null)}
           />
         ) : (
-          // Mic in the middle; exit beside it (an empty twin on the left keeps the mic centred).
+          // Mic and exit, the same size, centred together.
           <div className={styles.barRow}>
-            <span className={styles.barSlot} />
             {ptt ? (
               // Push-to-talk: hold the button (handy on phones, no keyboard).
               // Holding unmutes you if you were muted (see talk() in App).
@@ -236,7 +242,7 @@ export default function RoomPage(props: Props) {
               </button>
             )}
             <button
-              className={`${styles.barSlot} ${styles.exit}`}
+              className={styles.mic}
               onClick={() => {
                 setSelectedId(null)
                 setLeaving(true)
@@ -403,6 +409,22 @@ function InviteButton({ code, pin }: { code: string; pin: string }) {
 }
 
 /** A door with an arrow going out of it: leave. */
+/** Text with its letters spread evenly across the full width of the line,
+ *  so lines of different lengths start and end at the same place.
+ *  Screen readers get the plain text. */
+function Spread(props: { text: string }) {
+  return (
+    <>
+      <span className={styles.srOnly}>{props.text}</span>
+      <span className={styles.spread} aria-hidden="true">
+        {[...props.text].map((ch, i) => (
+          <span key={i}>{ch === ' ' ? '\u00a0' : ch}</span>
+        ))}
+      </span>
+    </>
+  )
+}
+
 function ExitIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
