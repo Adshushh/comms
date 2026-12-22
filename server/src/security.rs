@@ -15,8 +15,12 @@ use std::time::{Duration, Instant};
 
 const MAX_WRONG_PINS: u32 = 5;
 const LOCKOUT: Duration = Duration::from_secs(5 * 60);
-/// Create + join attempts allowed per IP in each window.
-const MAX_ATTEMPTS: u32 = 20;
+/// Create + join attempts allowed per IP in each window. Generous, because a
+/// whole college often shares one public IP.
+const MAX_ATTEMPTS: u32 = 120;
+/// How many of them may fail (no such room, wrong PIN). This is the limit that
+/// stops guessing, so it's much lower: people joining normally rarely fail.
+const MAX_FAILURES: u32 = 20;
 const WINDOW: Duration = Duration::from_secs(60);
 
 struct WrongPins {
@@ -28,6 +32,7 @@ struct WrongPins {
 struct Attempts {
     window_start: Instant,
     count: u32,
+    failures: u32,
 }
 
 #[derive(Default)]
@@ -35,6 +40,24 @@ struct Inner {
     /// Keyed by (IP, room code): a lockout only blocks that one room.
     wrong_pins: HashMap<(IpAddr, String), WrongPins>,
     attempts: HashMap<IpAddr, Attempts>,
+}
+
+impl Inner {
+    /// This minute's counts for `ip`, starting from zero in a new minute.
+    fn attempts_of(&mut self, ip: IpAddr, now: Instant) -> &mut Attempts {
+        let fresh = Attempts {
+            window_start: now,
+            count: 0,
+            failures: 0,
+        };
+        let a = self.attempts.entry(ip).or_insert(fresh);
+        if now.duration_since(a.window_start) >= WINDOW {
+            a.window_start = now;
+            a.count = 0;
+            a.failures = 0;
+        }
+        a
+    }
 }
 
 #[derive(Default)]
@@ -47,22 +70,21 @@ impl Guard {
     /// Fails with `RATE_LIMITED` if they've made too many this minute.
     pub fn allow_attempt(&self, ip: IpAddr, now: Instant) -> Result<(), ErrorCode> {
         let mut inner = self.inner.lock().unwrap();
-        let a = inner.attempts.entry(ip).or_insert(Attempts {
-            window_start: now,
-            count: 0,
-        });
-        if now.duration_since(a.window_start) >= WINDOW {
-            *a = Attempts {
-                window_start: now,
-                count: 0,
-            }; // new minute
-        }
+        let a = inner.attempts_of(ip, now);
         a.count = a.count.saturating_add(1);
-        if a.count > MAX_ATTEMPTS {
+        if a.count > MAX_ATTEMPTS || a.failures >= MAX_FAILURES {
             Err(ErrorCode::RateLimited)
         } else {
             Ok(())
         }
+    }
+
+    /// Note that an attempt failed in a way a guesser's would: no such room,
+    /// wrong PIN or wrong ticket.
+    pub fn record_failure(&self, ip: IpAddr, now: Instant) {
+        let mut inner = self.inner.lock().unwrap();
+        let a = inner.attempts_of(ip, now);
+        a.failures = a.failures.saturating_add(1);
     }
 
     /// Fails with `LOCKED` if `ip` is locked out of room `code`.
@@ -140,6 +162,18 @@ mod tests {
         let t = Instant::now();
         for _ in 0..MAX_ATTEMPTS {
             assert_eq!(guard.allow_attempt(IP, t), Ok(()));
+        }
+        assert_eq!(guard.allow_attempt(IP, t), Err(ErrorCode::RateLimited));
+        assert_eq!(guard.allow_attempt(IP, t + WINDOW), Ok(())); // next minute
+    }
+
+    #[test]
+    fn failures_have_a_lower_limit() {
+        let guard = Guard::default();
+        let t = Instant::now();
+        for _ in 0..MAX_FAILURES {
+            assert_eq!(guard.allow_attempt(IP, t), Ok(()));
+            guard.record_failure(IP, t);
         }
         assert_eq!(guard.allow_attempt(IP, t), Err(ErrorCode::RateLimited));
         assert_eq!(guard.allow_attempt(IP, t + WINDOW), Ok(())); // next minute

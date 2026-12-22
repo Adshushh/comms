@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 /// Open connections allowed from one IP at once. Generous, because a whole
 /// college or office often shares one public IP.
-pub const MAX_CONNS_PER_IP: usize = 30;
+pub const MAX_CONNS_PER_IP: usize = 150;
 /// A connection that isn't in a room for this long is closed. The website
 /// only connects when you press GO, so real users never sit idle.
 pub const LOBBY_TIMEOUT: Duration = Duration::from_secs(30);

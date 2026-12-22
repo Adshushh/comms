@@ -3,6 +3,26 @@
 # then gets a free HTTPS certificate from Let's Encrypt by itself, renews it,
 # and redirects http:// to https://.
 {$SITE_ADDRESS::80} {
+	# Security headers: rules the browser enforces for our pages.
+	header {
+		# Only load code, styles, fonts and images from this site, and only
+		# connect back to it. If someone ever managed to inject a script, the
+		# browser would refuse to run it. frame-ancestors: no other site may
+		# show ours inside its own page (tricking people into clicking KICK).
+		# wss:// is spelled out because older Safari doesn't count it as 'self'.
+		# (Voice isn't covered by this: WebRTC goes its own way.)
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' wss://{host}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		# Always use https:// here for the next year, even for a typed http://.
+		# (Browsers ignore this on plain http, so it doesn't affect localhost.)
+		Strict-Transport-Security "max-age=31536000"
+		# Trust the declared file type; never guess that something is a script.
+		X-Content-Type-Options "nosniff"
+		# Don't tell other sites which address (room code) people came from.
+		Referrer-Policy "no-referrer"
+		# The page may use the microphone, and none of these.
+		Permissions-Policy "microphone=(self), camera=(), geolocation=(), display-capture=(), payment=(), usb=()"
+	}
+
 	# The live connection (/ws) goes to the server box.
 	handle /ws {
 		reverse_proxy server:8080

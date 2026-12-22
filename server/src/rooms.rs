@@ -260,23 +260,25 @@ impl Rooms {
         if room.locked {
             return Err(ErrorCode::LockedRoom);
         }
-        if room.members.len() >= MAX_MEMBERS {
-            return Err(ErrorCode::Full);
-        }
-
         // Usernames are unique within a room. Checked after the PIN, so only
         // people who know it can find out who's inside.
-        if room.members.iter().any(|m| m.name == name) {
-            return Err(ErrorCode::NameTaken);
+        //
+        // If the name belongs to someone whose connection dropped, it's most
+        // likely them, back through the invite link without their ticket: the
+        // newcomer replaces that seat instead of waiting for it to expire.
+        // They're a new member, though: without the ticket we can't be sure
+        // who it is, so a host role held by a stand-in doesn't come back.
+        let replaces = match room.members.iter().find(|m| m.name == name) {
+            Some(m) if m.away_since.is_none() => return Err(ErrorCode::NameTaken),
+            old => old.map(|m| m.id),
+        };
+        if room.members.len() - usize::from(replaces.is_some()) >= MAX_MEMBERS {
+            return Err(ErrorCode::Full);
         }
-        let peers = room.members.iter().map(Member::info).collect();
-        room.broadcast(
+        let joined = ServerMsg::PeerJoined {
             id,
-            &ServerMsg::PeerJoined {
-                id,
-                name: name.clone(),
-            },
-        );
+            name: name.clone(),
+        };
         let ticket = random_ticket();
         room.members.push(Member {
             id,
@@ -286,6 +288,18 @@ impl Rooms {
             ticket: ticket.clone(),
             away_since: None,
         });
+        // The old seat goes only now that the newcomer is in, so that if
+        // nobody else is connected, the host role passes to them.
+        if let Some(old) = replaces {
+            room.remove(old);
+        }
+        room.broadcast(id, &joined);
+        let peers = room
+            .members
+            .iter()
+            .filter(|m| m.id != id)
+            .map(Member::info)
+            .collect();
         Ok(ServerMsg::Joined {
             code: code.to_string(),
             id,
@@ -871,6 +885,63 @@ mod tests {
         // A slow trickle (one typo now and then) never changes the PIN.
         let _ = guess(t0 + ROOM_WRONG_PINS_WINDOW);
         assert!(host_inbox.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_dropped_seat_doesnt_block_its_own_name() {
+        let state = Rooms::default();
+        let (host_box, mut host_inbox) = outbox();
+        let (ben_box, _) = outbox();
+        let (code, pin, _) = state.create_room(1, "ANA".into(), host_box);
+        let join = |id, b: Outbox| state.join(&code, &pin, id, "BEN".into(), b);
+        join(2, ben_box.clone()).unwrap();
+        assert_eq!(
+            join(3, outbox().0).unwrap_err(),
+            ErrorCode::NameTaken // Ben is connected: his name is his
+        );
+
+        // Ben drops and comes back through the invite link.
+        state.disconnect(&code, 2, &ben_box, Instant::now());
+        while host_inbox.try_recv().is_ok() {}
+        let Ok(ServerMsg::Joined { peers, host_id, .. }) = join(3, outbox().0) else {
+            panic!("Ben should get back in");
+        };
+        assert_eq!((peers.len(), peers[0].id, host_id), (1, 1, 1));
+        // The others see the old Ben go, then the new one arrive.
+        assert!(matches!(
+            host_inbox.try_recv(),
+            Ok(ServerMsg::PeerLeft { id: 2 })
+        ));
+        assert!(matches!(
+            host_inbox.try_recv(),
+            Ok(ServerMsg::PeerJoined { id: 3, .. })
+        ));
+    }
+
+    #[test]
+    fn coming_back_alone_makes_you_host() {
+        let state = Rooms::default();
+        let (ana_box, _) = outbox();
+        let (code, pin, _) = state.create_room(1, "ANA".into(), ana_box.clone());
+        state.disconnect(&code, 1, &ana_box, Instant::now());
+        let (new_box, _new_inbox) = outbox();
+        let reply = state.join(&code, &pin, 2, "ANA".into(), new_box).unwrap();
+        assert!(matches!(reply, ServerMsg::Joined { host_id: 2, .. }));
+        assert!(state.reset_pin(&code, 2).is_ok());
+    }
+
+    #[test]
+    fn a_full_room_still_lets_a_dropped_member_back() {
+        let state = Rooms::default();
+        let (ana_box, _) = outbox();
+        let (code, pin, _) = state.create_room(1, "ANA".into(), ana_box.clone());
+        let join = |id, name: &str| state.join(&code, &pin, id, name.into(), outbox().0);
+        for id in 2..=MAX_MEMBERS as PeerId {
+            join(id, &format!("P{id}")).unwrap();
+        }
+        state.disconnect(&code, 1, &ana_box, Instant::now());
+        assert_eq!(join(20, "NEW").unwrap_err(), ErrorCode::Full);
+        assert!(join(21, "ANA").is_ok());
     }
 
     #[test]

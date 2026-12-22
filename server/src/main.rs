@@ -309,7 +309,7 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
                 }
                 // A wrong one counts, like a failed join.
                 Err(e) => {
-                    let _ = app.guard.allow_attempt(conn.ip, now);
+                    app.guard.record_failure(conn.ip, now);
                     error(e)
                 }
             }
@@ -349,7 +349,12 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
                 Err(ErrorCode::BadPin) => {
                     tracing::info!(id = conn.id, %code, "wrong PIN");
                     app.guard.record_wrong_pin(conn.ip, &code, now);
+                    app.guard.record_failure(conn.ip, now);
                     error(ErrorCode::BadPin)
+                }
+                Err(ErrorCode::NotFound) => {
+                    app.guard.record_failure(conn.ip, now);
+                    error(ErrorCode::NotFound)
                 }
                 Err(e) => error(e),
             }

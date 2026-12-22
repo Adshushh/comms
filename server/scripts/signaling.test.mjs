@@ -293,7 +293,27 @@ test("5 wrong PINs lock that room, even for the right PIN", async (t) => {
   assert.deepEqual(await c.next(), { type: "error", error: "LOCKED" });
 });
 
-test("too many attempts from one IP are rate limited", async (t) => {
+test("a busy shared IP can create and join freely", async (t) => {
+  const url = await startServer(t);
+  for (let i = 0; i < 25; i++) {
+    const room = await createRoom(t, url);
+    const ben = await joinRoom(t, url, room.code, room.pin, "Ben");
+    assert.equal(ben.reply.type, "joined");
+  }
+});
+
+test("a dropped member can come back through the invite link", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+  const ben = await joinRoom(t, url, host.code, host.pin, "Ben");
+  ben.client.ws.close();
+  await new Promise((r) => setTimeout(r, 100));
+  const again = await joinRoom(t, url, host.code, host.pin, "Ben");
+  assert.equal(again.reply.type, "joined");
+  assert.equal(again.reply.peers.length, 1);
+});
+
+test("too many failed attempts from one IP are rate limited", async (t) => {
   const url = await startServer(t);
   const c = await connect(t, url);
   let last;
@@ -344,10 +364,9 @@ test("rejoining works even when the IP is over the join limit", async (t) => {
   // Everyone else on this IP (a college, say) uses up the join limit.
   const busy = await connect(t, url);
   let last;
-  for (let i = 0; i < 25; i++) {
-    busy.send({ type: "create", name: `X${i}` });
+  for (let i = 0; i < 21; i++) {
+    busy.send({ type: "join", code: "ZZZZZ", pin: "1234", name: "Eve" });
     last = await busy.next();
-    if (last.type === "created") busy.send({ type: "leave" });
   }
   assert.deepEqual(last, { type: "error", error: "RATE_LIMITED" });
 
@@ -383,10 +402,10 @@ test("a wrong ticket is refused", async (t) => {
   assert.deepEqual(await eve.next(), { type: "error", error: "NOT_FOUND" });
 });
 
-test("one address can't open more than 30 connections", async (t) => {
+test("one address can't open more than 150 connections", async (t) => {
   const url = await startServer(t);
   const open = [];
-  for (let i = 0; i < 30; i++) open.push(await connect(t, url));
+  for (let i = 0; i < 150; i++) open.push(await connect(t, url));
   // The 31st is refused before the WebSocket even opens.
   await assert.rejects(connect(t, url));
   // Closing one frees a slot.
