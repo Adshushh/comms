@@ -38,7 +38,7 @@ Press **CREATE ROOM** and you get a code like `KXMRP` and a PIN like `4821`. Sen
 | **0.6%** | of the sound goes missing when the network loses 10% of packets (it was 6.7%) |
 | **5.4 MiB** | server memory with 16 people connected |
 | **31 MB** | server Docker image |
-| **79 KB** | JavaScript sent to the browser (gzipped) |
+| **80 KB** | JavaScript sent to the browser (gzipped) |
 
 <details>
 <summary>How these were measured</summary>
