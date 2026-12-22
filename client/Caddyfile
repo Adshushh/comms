@@ -1,5 +1,8 @@
-# Listen on port 80 (plain http for now; HTTPS comes at deploy).
-:80 {
+# Which site to serve. Default ":80" = plain http on any name (your laptop).
+# On the server SITE_ADDRESS is the domain (e.g. squackroom.duckdns.org): Caddy
+# then gets a free HTTPS certificate from Let's Encrypt by itself, renews it,
+# and redirects http:// to https://.
+{$SITE_ADDRESS::80} {
 	# The live connection (/ws) goes to the server box.
 	handle /ws {
 		reverse_proxy server:8080

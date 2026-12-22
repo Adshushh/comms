@@ -10,10 +10,24 @@ services:
       TRUST_PROXY: "1"
 
   # Caddy: serves the website and passes /ws on to "server".
+  # Settings come from a .env file next to this one (never committed);
+  # without it you get the laptop defaults below.
   web:
     build: ./client
+    environment:
+      # ":80" = plain http; a domain name = HTTPS with an automatic certificate.
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
     ports:
-      - "${WEB_PORT:-8000}:80"
+      - "${WEB_PORT:-8000}:80"     # http (also used by Let's Encrypt to check the domain)
+      - "${HTTPS_PORT:-8443}:443"  # https
+    volumes:
+      # Caddy keeps its certificates in /data. A volume survives rebuilds, so a
+      # deploy doesn't ask Let's Encrypt for a new certificate (they rate-limit).
+      - caddy_data:/data
     depends_on:
       - server
     restart: unless-stopped
+
+# Storage that lives outside the containers.
+volumes:
+  caddy_data:
