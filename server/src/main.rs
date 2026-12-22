@@ -287,19 +287,26 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             let Some(code) = normalize_code(&code) else {
                 return error(ErrorCode::BadRequest);
             };
-            // Counts as a join attempt, so tickets can't be guessed quickly
-            // (not that 128 random bits could be).
-            if let Err(e) = app.guard.allow_attempt(conn.ip, Instant::now()) {
-                return error(e);
-            }
+            // Not gated by the join limit: other people's joins from the same
+            // IP (a college) mustn't lock you out of your own seat. A ticket
+            // is 128 random bits, so there's nothing to guess quickly, and the
+            // per-connection message budget still stops floods.
+            let now = Instant::now();
             match app.rooms.rejoin(&code, &ticket, conn.outbox.clone()) {
+                // A good ticket doesn't count toward the join limit: after a
+                // Wi-Fi blip, a whole college behind one IP rejoins at once,
+                // and none of them should be sent home for it.
                 Ok((reply, id)) => {
                     tracing::info!(id, %code, "rejoined room");
                     conn.id = id; // we're back in our old seat
                     conn.room = Some(code);
                     Some(reply)
                 }
-                Err(e) => error(e),
+                // A wrong one counts, like a failed join.
+                Err(e) => {
+                    let _ = app.guard.allow_attempt(conn.ip, now);
+                    error(e)
+                }
             }
         }
 

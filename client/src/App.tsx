@@ -351,8 +351,19 @@ export default function App() {
       case 'error':
         // Errors during create/join send you back to try again. (Once in a
         // room, errors only come from host actions; those come later.)
+        // Rejoining and told "slow down" (busy shared network): that isn't
+        // "your seat is gone", so wait a moment and try again.
+        if (rejoining.current && inRoom.current && msg.error === 'RATE_LIMITED' && seat.current) {
+          const mySeat = seat.current
+          conn.current?.close()
+          conn.current = null
+          rejoining.current = false
+          void retryPause(3000).then(() => {
+            if (inRoom.current) void reconnect(mySeat)
+          })
+        }
         // Couldn't rejoin (away too long, so the seat is gone).
-        if (rejoining.current)
+        else if (rejoining.current)
           goHome(inRoom.current ? 'Connection lost' : "Couldn't get back into the room")
         else if (!inRoom.current) goHome(ERROR_TEXT[msg.error])
         break

@@ -318,11 +318,14 @@ test("a dropped connection gets its seat back with the ticket", async (t) => {
   const ben = await joinRoom(t, url, host.code, host.pin, "Ben");
   await host.client.next(); // Ben joined
 
-  // The host's connection drops (no LEAVE): Ben isn't told anyone left.
+  // The host's connection drops (no LEAVE): nobody is told they left (the
+  // seat is kept), but Ben stands in as host meanwhile and gets the PIN.
   host.client.ws.close();
+  assert.deepEqual(await ben.client.next(), { type: "host-changed", id: ben.reply.id });
+  assert.deepEqual(await ben.client.next(), { type: "pin-reset", pin: host.pin });
   await ben.client.expectSilence();
 
-  // Back on a new connection: same id, still host, no PIN needed.
+  // Back on a new connection: same id, no PIN needed, host again.
   const back = await connect(t, url);
   back.send({ type: "rejoin", code: host.code, ticket: host.ticket });
   const reply = await back.next();
@@ -331,6 +334,28 @@ test("a dropped connection gets its seat back with the ticket", async (t) => {
   assert.equal(reply.hostId, host.id);
   assert.deepEqual(reply.peers, [{ id: ben.reply.id, name: "BEN", muted: false }]);
   assert.deepEqual(await back.next(), { type: "pin-reset", pin: host.pin });
+  assert.deepEqual(await ben.client.next(), { type: "host-changed", id: host.id });
+});
+
+test("rejoining works even when the IP is over the join limit", async (t) => {
+  const url = await startServer(t);
+  const host = await createRoom(t, url);
+
+  // Everyone else on this IP (a college, say) uses up the join limit.
+  const busy = await connect(t, url);
+  let last;
+  for (let i = 0; i < 25; i++) {
+    busy.send({ type: "create", name: `X${i}` });
+    last = await busy.next();
+    if (last.type === "created") busy.send({ type: "leave" });
+  }
+  assert.deepEqual(last, { type: "error", error: "RATE_LIMITED" });
+
+  // The host's Wi-Fi blips: they still get their seat back.
+  host.client.ws.close();
+  const back = await connect(t, url);
+  back.send({ type: "rejoin", code: host.code, ticket: host.ticket });
+  assert.equal((await back.next()).type, "joined");
 });
 
 test("rejoining from a second connection replaces the first", async (t) => {

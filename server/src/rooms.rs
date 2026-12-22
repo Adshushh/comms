@@ -68,6 +68,10 @@ pub struct Room {
     members: Vec<Member>,
     /// Set by the host: while true, nobody new can join.
     locked: bool,
+    /// The host whose connection dropped. Someone else stands in as host
+    /// meanwhile; if this person rejoins within REJOIN_GRACE, they get the
+    /// host role back.
+    returning_host: Option<PeerId>,
 }
 
 impl Room {
@@ -89,17 +93,41 @@ impl Room {
         }
 
         self.broadcast(id, &ServerMsg::PeerLeft { id });
-        if self.host == id
-            && let Some(oldest) = self.members.first()
-        {
-            self.host = oldest.id;
-            self.broadcast(id, &ServerMsg::HostChanged { id: oldest.id });
-            // The new host needs the PIN to invite people or reset it.
-            oldest.send(ServerMsg::PinReset {
+        if self.returning_host == Some(id) {
+            self.returning_host = None; // gone for good: no comeback
+        }
+        if self.host == id {
+            // Prefer someone who's actually connected; if nobody is, the
+            // oldest away seat (they may still rejoin).
+            let next = self
+                .oldest_connected(id)
+                .or_else(|| self.members.first().map(|m| m.id));
+            if let Some(next) = next {
+                self.make_host(next);
+            }
+        }
+        true
+    }
+
+    /// The longest-standing member other than `except` whose connection is up.
+    fn oldest_connected(&self, except: PeerId) -> Option<PeerId> {
+        self.members
+            .iter()
+            .find(|m| m.id != except && m.away_since.is_none())
+            .map(|m| m.id)
+    }
+
+    /// Give the host role to `id`: tell everyone, and tell the new host the
+    /// PIN (they need it to invite people or reset it).
+    fn make_host(&mut self, id: PeerId) {
+        self.host = id;
+        self.broadcast(id, &ServerMsg::HostChanged { id });
+        if let Some(m) = self.members.iter().find(|m| m.id == id) {
+            m.send(ServerMsg::HostChanged { id });
+            m.send(ServerMsg::PinReset {
                 pin: self.pin.clone(),
             });
         }
-        true
     }
 
     /// Replace the PIN with a different random one, and return it.
@@ -158,6 +186,7 @@ impl Rooms {
                 away_since: None,
             }],
             locked: false,
+            returning_host: None,
         };
         rooms.insert(code.clone(), room);
         (code, pin, ticket)
@@ -249,6 +278,17 @@ impl Rooms {
         member.outbox = outbox;
         member.away_since = None;
         let (id, muted) = (member.id, member.muted);
+        // The host came back in time: the role goes back to them.
+        if room.returning_host == Some(id) {
+            room.returning_host = None;
+            room.host = id;
+            room.broadcast(id, &ServerMsg::HostChanged { id });
+        }
+        let member = room
+            .members
+            .iter()
+            .find(|m| m.id == id)
+            .expect("just found");
         if room.host == id {
             // Queued after the `joined` reply: the host needs today's PIN.
             member.send(ServerMsg::PinReset {
@@ -288,6 +328,15 @@ impl Rooms {
             && m.outbox.same_channel(outbox)
         {
             m.away_since = Some(now);
+            // The host dropped: the oldest connected member stands in right
+            // away (so someone can still kick or lock), and the host gets the
+            // role back if they rejoin in time.
+            if room.host == id
+                && let Some(next) = room.oldest_connected(id)
+            {
+                room.returning_host = Some(id);
+                room.make_host(next);
+            }
         }
     }
 
@@ -635,6 +684,107 @@ mod tests {
             ben_inbox.try_recv(),
             Ok(ServerMsg::PinReset { pin: p }) if p == pin
         ));
+    }
+
+    /// Ana (1) hosts, Ben (2) and Cat (3) join. Returns the code, Ana's
+    /// outbox and ticket, and Ben's and Cat's inboxes.
+    fn room_of_three(
+        state: &Rooms,
+    ) -> (
+        String,
+        Outbox,
+        Ticket,
+        mpsc::Receiver<ServerMsg>,
+        mpsc::Receiver<ServerMsg>,
+    ) {
+        let (ana_box, _) = outbox();
+        let (code, pin, ticket) = state.create_room(1, "Ana".into(), ana_box.clone());
+        let (ben_box, mut ben_inbox) = outbox();
+        let (cat_box, cat_inbox) = outbox();
+        state.join(&code, &pin, 2, "Ben".into(), ben_box).unwrap();
+        state.join(&code, &pin, 3, "Cat".into(), cat_box).unwrap();
+        while ben_inbox.try_recv().is_ok() {} // skip "Cat joined"
+        (code, ana_box, ticket, ben_inbox, cat_inbox)
+    }
+
+    #[test]
+    fn host_dropping_hands_over_at_once_and_gets_it_back() {
+        let state = Rooms::default();
+        let (code, ana_box, ana_ticket, mut ben_inbox, mut cat_inbox) = room_of_three(&state);
+        let t0 = Instant::now();
+
+        // Ana's connection drops: Ben (oldest still here) is host right away.
+        state.disconnect(&code, 1, &ana_box, t0);
+        assert!(matches!(
+            ben_inbox.try_recv(),
+            Ok(ServerMsg::HostChanged { id: 2 })
+        ));
+        assert!(matches!(
+            ben_inbox.try_recv(),
+            Ok(ServerMsg::PinReset { .. })
+        ));
+        while cat_inbox.try_recv().is_ok() {}
+        // Ben can act as host now.
+        assert!(state.set_locked(&code, 2, true).is_ok());
+        assert!(matches!(
+            ben_inbox.try_recv(),
+            Ok(ServerMsg::RoomLocked { .. })
+        ));
+        assert!(matches!(
+            cat_inbox.try_recv(),
+            Ok(ServerMsg::RoomLocked { .. })
+        ));
+
+        // Ana rejoins within the grace period: she's host again.
+        let (new_box, mut ana_inbox) = outbox();
+        let (reply, _) = state.rejoin(&code, &ana_ticket, new_box).unwrap();
+        assert!(matches!(reply, ServerMsg::Joined { host_id: 1, .. }));
+        assert!(matches!(
+            ana_inbox.try_recv(),
+            Ok(ServerMsg::PinReset { .. })
+        ));
+        assert!(matches!(
+            ben_inbox.try_recv(),
+            Ok(ServerMsg::HostChanged { id: 1 })
+        ));
+        assert!(matches!(
+            cat_inbox.try_recv(),
+            Ok(ServerMsg::HostChanged { id: 1 })
+        ));
+        assert_eq!(
+            state.set_locked(&code, 2, false),
+            Err(ErrorCode::BadRequest)
+        );
+    }
+
+    #[test]
+    fn host_away_too_long_leaves_the_stand_in_as_host() {
+        let state = Rooms::default();
+        let (code, ana_box, ana_ticket, _ben_inbox, _cat_inbox) = room_of_three(&state);
+        let t0 = Instant::now();
+        state.disconnect(&code, 1, &ana_box, t0);
+        state.sweep(t0 + REJOIN_GRACE);
+        assert!(state.rejoin(&code, &ana_ticket, outbox().0).is_err());
+        assert!(state.reset_pin(&code, 2).is_ok()); // Ben is host for good
+    }
+
+    #[test]
+    fn handover_skips_people_whose_connection_dropped() {
+        let state = Rooms::default();
+        let (ben_box, _) = outbox();
+        let (code, pin, _) = state.create_room(1, "Ana".into(), outbox().0);
+        state
+            .join(&code, &pin, 2, "Ben".into(), ben_box.clone())
+            .unwrap();
+        state
+            .join(&code, &pin, 3, "Cat".into(), outbox().0)
+            .unwrap();
+
+        // Ben (the oldest) is away when the host leaves: Cat gets it.
+        state.disconnect(&code, 2, &ben_box, Instant::now());
+        state.leave(&code, 1);
+        assert!(state.reset_pin(&code, 3).is_ok());
+        assert!(state.reset_pin(&code, 2).is_err());
     }
 
     #[test]

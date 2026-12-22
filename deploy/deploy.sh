@@ -39,6 +39,19 @@ main() {
   # Make the files match GitHub exactly. Untracked files such as .env stay.
   git reset --hard --quiet "$target"
   docker compose up -d --build --remove-orphans
+
+  # coturn reads deploy/turnserver.conf only when it starts, and compose
+  # doesn't restart a container for a changed mounted file: do it here when
+  # the file changed (and only where coturn runs, i.e. the turn profile).
+  local conf_hash conf_file="$HOME/.squack-turnconf"
+  conf_hash=$(sha256sum deploy/turnserver.conf | cut -d' ' -f1)
+  if [ -n "$(docker compose ps -q turn)" ] &&
+    [ "$(cat "$conf_file" 2>/dev/null)" != "$conf_hash" ]; then
+    echo "TURN settings changed, restarting coturn…"
+    docker compose restart turn
+  fi
+  echo "$conf_hash" >"$conf_file"
+
   # Delete images the new build replaced, so the 20 GB disk doesn't fill up.
   docker image prune -f >/dev/null
 
