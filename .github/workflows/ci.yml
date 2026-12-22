@@ -1,0 +1,67 @@
+# CI: check every push and pull request on GitHub's machines.
+# Three jobs run side by side; the commit gets a green tick only if all pass.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The workflow can read the code, nothing more.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the older, still-running check.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Rust signaling server: formatting, lints, unit tests, end-to-end tests.
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      # Reuse compiled dependencies from earlier runs (much faster).
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      # The end-to-end tests start the debug binary and talk to it over WebSockets.
+      - run: cargo build
+      - run: node --test scripts/signaling.test.mjs
+
+  # React client: lint, type-check and build.
+  client:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  # The Docker images still build (what the server will run).
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
