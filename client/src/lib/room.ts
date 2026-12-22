@@ -13,6 +13,10 @@ export type Room = {
   myMuted: boolean
   /** Whether the host has locked the room to newcomers. */
   locked: boolean
+  /** Whether newcomers have to be let in by the host. */
+  ask: boolean
+  /** Host only: who's waiting to be let in, longest first. */
+  knocks: { id: PeerId; name: string }[]
 }
 
 /**
@@ -32,13 +36,20 @@ export function updateRoom(room: Room, msg: ServerMsg): Room {
         peers: room.peers.map((p) => (p.id === msg.id ? { ...p, muted: msg.muted } : p)),
       }
     case 'host-changed':
-      return { ...room, hostId: msg.id }
+      // No longer host (or not yet): the server tells the new one who's waiting.
+      return { ...room, hostId: msg.id, knocks: [] }
     case 'pin-reset':
       return { ...room, pin: msg.pin }
     case 'force-muted':
       return { ...room, myMuted: true }
     case 'room-locked':
       return { ...room, locked: msg.locked }
+    case 'room-ask':
+      return { ...room, ask: msg.ask }
+    case 'knock':
+      return { ...room, knocks: [...room.knocks, { id: msg.id, name: msg.name }] }
+    case 'knock-gone':
+      return { ...room, knocks: room.knocks.filter((k) => k.id !== msg.id) }
     default:
       return room // messages that don't change the room
   }

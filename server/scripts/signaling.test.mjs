@@ -489,3 +489,78 @@ test("a client that stops reading is dropped, not buffered forever", async (t) =
   }
   assert.equal(reply.type, "joined", "never dropped");
 });
+
+test("ask to join: wait, get let in, talk; refused people can try again", async (t) => {
+  const url = await startServer(t);
+  const host = await connect(t, url);
+  host.send({ type: "create", name: "Ana", ask: true });
+  const { code, pin, id: hostId } = await host.next();
+
+  const ben = await joinRoom(t, url, code, pin, "Ben");
+  assert.deepEqual(ben.reply, { type: "waiting" }); // nothing about who's inside
+  const knock = await host.next();
+  assert.equal(knock.type, "knock");
+  assert.equal(knock.name, "BEN");
+
+  // Not in yet: no signals, and no second join on the same connection.
+  ben.client.send({ type: "signal", to: hostId, data: {} });
+  assert.deepEqual(await ben.client.next(), { type: "error", error: "BAD_REQUEST" });
+
+  host.send({ type: "answer-knock", id: knock.id, allow: true });
+  const joined = await ben.client.next();
+  assert.equal(joined.type, "joined");
+  assert.equal(joined.ask, true);
+  assert.equal((await host.next()).type, "peer-joined");
+  assert.deepEqual(await host.next(), { type: "knock-gone", id: knock.id });
+  ben.client.send({ type: "signal", to: hostId, data: { sdp: "offer" } });
+  assert.equal((await host.next()).type, "signal"); // really a member now
+
+  const cat = await joinRoom(t, url, code, pin, "Cat");
+  host.send({ type: "answer-knock", id: (await host.next()).id, allow: false });
+  assert.deepEqual(await cat.client.next(), { type: "error", error: "REFUSED" });
+  assert.equal((await host.next()).type, "knock-gone");
+  cat.client.send({ type: "join", code, pin, name: "Cat" });
+  assert.deepEqual(await cat.client.next(), { type: "waiting" });
+
+  // Closing the page while waiting clears the request.
+  const again = await host.next();
+  cat.client.ws.close();
+  assert.deepEqual(await host.next(), { type: "knock-gone", id: again.id });
+});
+
+test("ask to join: leaving just as the host lets you in leaves no ghost", async (t) => {
+  const url = await startServer(t);
+  const host = await connect(t, url);
+  host.send({ type: "create", name: "Ana", ask: true });
+  let { code, pin } = await host.next();
+  let letIn = 0;
+  for (let i = 0; i < 30; i++) {
+    const ben = await joinRoom(t, url, code, pin, "Ben");
+    const { id } = await host.next();
+    // Take turns at who's first, so both orders happen.
+    const answer = () => host.send({ type: "answer-knock", id, allow: true });
+    if (i % 2) answer();
+    ben.client.send({ type: "leave" });
+    if (!(i % 2)) answer();
+    // Then ask for something with a known reply, to see where things ended up.
+    await new Promise((r) => setTimeout(r, 30));
+    host.send({ type: "reset-pin" });
+    const seen = [];
+    let reply = await host.next();
+    for (; reply.type !== "pin-reset"; reply = await host.next()) seen.push(reply.type);
+    pin = reply.pin;
+    const count = (type) => seen.filter((s) => s === type).length;
+    assert.equal(count("knock-gone"), 1);
+    assert.equal(count("peer-joined"), count("peer-left"), `ghost: ${seen}`);
+    letIn += count("peer-joined");
+    // The connection can be used again straight away.
+    ben.client.send({ type: "create", name: "Ben" });
+    let m = await ben.client.next();
+    while (m.type === "joined") m = await ben.client.next(); // sent before "leave" arrived
+    assert.equal(m.type, "created");
+    ben.client.ws.close();
+    host.send({ type: "set-ask", ask: true });
+    assert.equal((await host.next()).type, "room-ask");
+  }
+  t.diagnostic(`let in before leaving: ${letIn} of 30`);
+});

@@ -17,6 +17,42 @@
   display: flex;
 }
 
+/* People asking to join (host only): a strip under the top bar, so the names
+   and the mic button stay usable. With several, it scrolls. */
+.knocks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex-shrink: 0;
+  max-height: 40%;
+  overflow-y: auto;
+}
+
+.knock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1.25rem;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
+  font-size: 0.65rem;
+  letter-spacing: 0.16em;
+}
+
+.knockName {
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+  margin-right: 0.35em;
+}
+
+.knockButtons {
+  flex: 1 1 15rem;
+  max-width: 22rem;
+  display: flex;
+  gap: 0.6rem;
+}
+
 /* Where the names live. A "container", so names size by its width (cqi):
    when settings opens beside them, they shrink to fit what's left. */
 .stage {

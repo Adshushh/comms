@@ -125,6 +125,22 @@ export class Voice {
     return this.sending
   }
 
+  /** Two soft knocks, for you only: someone's asking to join. */
+  knock() {
+    for (const delay of [0, 0.16]) {
+      const at = this.ctx.currentTime + delay
+      const tone = this.ctx.createOscillator()
+      const fade = this.ctx.createGain()
+      tone.frequency.setValueAtTime(320, at)
+      tone.frequency.exponentialRampToValueAtTime(140, at + 0.09)
+      fade.gain.setValueAtTime(0.25, at)
+      fade.gain.exponentialRampToValueAtTime(0.001, at + 0.12)
+      tone.connect(fade).connect(this.ctx.destination)
+      tone.start(at)
+      tone.stop(at + 0.13)
+    }
+  }
+
   /** How loud your mic is sent: 0–200 (%). */
   setMicVolume(percent: number) {
     this.micVolume.set(Math.max(0, Math.min(200, percent)) / 100)

@@ -15,6 +15,9 @@ type Props = {
   /** Your mic's loudness right now, 0–1. */
   micLevel: () => number
   onChange: (change: Partial<Settings>) => void
+  /** Do newcomers have to be let in? null = you're not the host, so it's not shown. */
+  ask: boolean | null
+  onAsk: (ask: boolean) => void
 }
 
 /** The gear menu: mic volume (with a level bar), devices, push-to-talk, hide my IP, theme. */
@@ -24,6 +27,24 @@ export default function SettingsPanel(props: Props) {
 
   return (
     <div className={styles.panel}>
+      {props.ask !== null && (
+        <section className={styles.section}>
+          <span className={styles.label}>NEW PEOPLE</span>
+          <Segments
+            label="New people"
+            options={[
+              ['JUST JOIN', !props.ask, () => props.onAsk(false)],
+              ['ASK FIRST', props.ask, () => props.onAsk(true)],
+            ]}
+          />
+          <span className={styles.hint}>
+            {props.ask
+              ? 'THEY WAIT UNTIL YOU LET THEM IN'
+              : 'ANYONE WITH THE PIN CAN WALK IN'}
+          </span>
+        </section>
+      )}
+
       <section className={styles.section}>
         <span className={styles.label}>MIC VOLUME</span>
         <div className={styles.row}>

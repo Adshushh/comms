@@ -168,6 +168,8 @@ struct Conn {
     /// The room this connection is in, if any.
     /// `Option` is Rust's version of "a value or None".
     room: Option<String>,
+    /// The room we're waiting to be let into, if any.
+    waiting: Option<String>,
     /// A copy of our own outbox sender, handed to the room on create/join so
     /// other connections can message us.
     outbox: Outbox,
@@ -182,6 +184,7 @@ impl Conn {
             id: app.rooms.new_peer_id(),
             ip,
             room: None,
+            waiting: None,
             outbox,
             inbox,
         }
@@ -194,6 +197,11 @@ impl Conn {
     /// another connection) could end up in the same room twice.
     fn start_afresh(&mut self, app: &App) {
         *self = Conn::new(app, self.ip);
+    }
+
+    /// In a room, or waiting to be let into one.
+    fn taken(&self) -> bool {
+        self.room.is_some() || self.waiting.is_some()
     }
 }
 
@@ -213,7 +221,7 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr, _slot: 
         tokio::time::interval_at(tokio::time::Instant::now() + PING_EVERY, PING_EVERY);
 
     loop {
-        if conn.room.is_some() {
+        if conn.taken() {
             last_in_room = Instant::now();
         }
         // Wait for whichever happens first: a message from the browser, or a
@@ -245,7 +253,7 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr, _slot: 
                     tracing::info!(id = conn.id, "no heartbeat, dropping");
                     break;
                 }
-                if conn.room.is_none() && last_in_room.elapsed() > LOBBY_TIMEOUT {
+                if !conn.taken() && last_in_room.elapsed() > LOBBY_TIMEOUT {
                     tracing::info!(id = conn.id, "not in a room, closing");
                     break;
                 }
@@ -260,6 +268,24 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr, _slot: 
                 if matches!(msg, ServerMsg::Kicked | ServerMsg::Replaced) {
                     conn.room = None;
                 }
+                // The host let us in, or we're not getting in.
+                if conn.waiting.is_some() {
+                    match msg {
+                        ServerMsg::Joined { .. } => {
+                            tracing::info!(id = conn.id, "let in");
+                            conn.room = conn.waiting.take();
+                        }
+                        ServerMsg::Error { error } => {
+                            conn.waiting = None;
+                            // Counts like a wrong PIN, so someone who's been
+                            // refused can't keep asking all day.
+                            if error == ErrorCode::Refused {
+                                app.guard.record_failure(conn.ip, Instant::now());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 if send(&mut socket, &msg).await.is_err() {
                     break;
                 }
@@ -269,7 +295,9 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr, _slot: 
 
     // The connection dropped without LEAVE: keep their seat for a few
     // seconds in case it was a network blip and they rejoin.
-    if let Some(code) = conn.room.take() {
+    // (If they were waiting, the host may have let them in this very moment;
+    // `disconnect` handles both.)
+    if let Some(code) = conn.room.take().or(conn.waiting.take()) {
         app.rooms
             .disconnect(&code, conn.id, &conn.outbox, Instant::now());
     }
@@ -289,8 +317,8 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
     };
 
     match msg {
-        ClientMsg::Create { name } => {
-            if conn.room.is_some() {
+        ClientMsg::Create { name, ask } => {
+            if conn.taken() {
                 return error(ErrorCode::BadRequest); // already in a room
             }
             let Some(name) = clean_name(&name) else {
@@ -300,7 +328,9 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
                 return error(e);
             }
             conn.start_afresh(app);
-            let (code, pin, ticket) = app.rooms.create_room(conn.id, name, conn.outbox.clone());
+            let (code, pin, ticket) =
+                app.rooms
+                    .create_room_asking(conn.id, name, conn.outbox.clone(), ask);
             tracing::info!(id = conn.id, %code, "room created");
             conn.room = Some(code.clone());
             Some(ServerMsg::Created {
@@ -313,7 +343,7 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
         }
 
         ClientMsg::Rejoin { code, ticket } => {
-            if conn.room.is_some() {
+            if conn.taken() {
                 return error(ErrorCode::BadRequest);
             }
             let Some(code) = normalize_code(&code) else {
@@ -344,7 +374,7 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
         }
 
         ClientMsg::Join { code, pin, name } => {
-            if conn.room.is_some() {
+            if conn.taken() {
                 return error(ErrorCode::BadRequest);
             }
             let Some(code) = normalize_code(&code) else {
@@ -370,6 +400,11 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
                 .rooms
                 .join_at(&code, &pin, conn.id, name, conn.outbox.clone(), now)
             {
+                Ok(ServerMsg::Waiting) => {
+                    tracing::info!(id = conn.id, %code, "asking to join");
+                    conn.waiting = Some(code);
+                    Some(ServerMsg::Waiting)
+                }
                 Ok(reply) => {
                     tracing::info!(id = conn.id, %code, "joined room");
                     conn.room = Some(code);
@@ -393,6 +428,11 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
             // The connection stays open, so they can create or join again.
             if let Some(code) = conn.room.take() {
                 app.rooms.leave(&code, conn.id);
+            }
+            if let Some(code) = conn.waiting.take() {
+                app.rooms.leave(&code, conn.id);
+                // The host may have just let us in: drop that "joined".
+                conn.start_afresh(app);
             }
             None
         }
@@ -445,6 +485,26 @@ fn handle_text(app: &App, conn: &mut Conn, text: &str) -> Option<ServerMsg> {
                 return error(ErrorCode::BadRequest);
             };
             match app.rooms.set_locked(code, conn.id, locked) {
+                Ok(()) => None,
+                Err(e) => error(e),
+            }
+        }
+
+        ClientMsg::SetAsk { ask } => {
+            let Some(code) = &conn.room else {
+                return error(ErrorCode::BadRequest);
+            };
+            match app.rooms.set_ask(code, conn.id, ask) {
+                Ok(()) => None,
+                Err(e) => error(e),
+            }
+        }
+
+        ClientMsg::AnswerKnock { id, allow } => {
+            let Some(code) = &conn.room else {
+                return error(ErrorCode::BadRequest);
+            };
+            match app.rooms.answer_knock(code, conn.id, id, allow) {
                 Ok(()) => None,
                 Err(e) => error(e),
             }

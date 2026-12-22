@@ -32,6 +32,10 @@ pub const REJOIN_GRACE: Duration = Duration::from_secs(60);
 const ROOM_WRONG_PINS: u32 = 30;
 const ROOM_WRONG_PINS_WINDOW: Duration = Duration::from_secs(10 * 60);
 
+/// How many people can wait to be let in, and for how long.
+const MAX_WAITING: usize = 8;
+pub const WAIT_LIMIT: Duration = Duration::from_secs(3 * 60);
+
 /// The sending end of a connection's "outbox": a queue of messages waiting to
 /// be written to that person's WebSocket. Anyone holding it can drop a message
 /// in; the connection's own task takes them out and sends them.
@@ -66,6 +70,22 @@ impl Member {
     }
 }
 
+/// Someone with the right PIN, waiting for the host to let them in. Not a
+/// member: they can't see or reach anyone in the room.
+struct Waiting {
+    id: PeerId,
+    name: String,
+    outbox: Outbox,
+    since: Instant,
+}
+
+impl Waiting {
+    /// Tell them they're not coming in.
+    fn turn_away(&self, error: ErrorCode) {
+        let _ = self.outbox.try_send(ServerMsg::Error { error });
+    }
+}
+
 pub struct Room {
     pin: Pin,
     host: PeerId,
@@ -73,6 +93,10 @@ pub struct Room {
     members: Vec<Member>,
     /// Set by the host: while true, nobody new can join.
     locked: bool,
+    /// Set by the host: while true, newcomers wait until the host lets them in.
+    ask: bool,
+    /// Who's waiting, longest first.
+    waiting: Vec<Waiting>,
     /// The host whose connection dropped. Someone else stands in as host
     /// meanwhile; if this person rejoins within REJOIN_GRACE, they get the
     /// host role back. If the stand-in drops too, this stays the first one.
@@ -136,6 +160,127 @@ impl Room {
                 pin: self.pin.clone(),
             });
         }
+        self.show_waiting();
+    }
+
+    fn send_host(&self, msg: ServerMsg) {
+        if let Some(host) = self.members.iter().find(|m| m.id == self.host) {
+            host.send(msg);
+        }
+    }
+
+    /// Tell the host about everyone waiting: for a host who's new, or back.
+    fn show_waiting(&self) {
+        for w in &self.waiting {
+            self.send_host(ServerMsg::Knock {
+                id: w.id,
+                name: w.name.clone(),
+            });
+        }
+    }
+
+    /// Take `id` off the waiting list (and off the host's screen).
+    fn stop_waiting(&mut self, id: PeerId) -> Option<Waiting> {
+        let at = self.waiting.iter().position(|w| w.id == id)?;
+        self.send_host(ServerMsg::KnockGone { id });
+        Some(self.waiting.remove(at))
+    }
+
+    fn turn_everyone_away(&mut self, error: ErrorCode) {
+        for w in std::mem::take(&mut self.waiting) {
+            self.send_host(ServerMsg::KnockGone { id: w.id });
+            w.turn_away(error);
+        }
+    }
+
+    /// Can someone called `name` come in? If so, also says whose seat they
+    /// take over, if any.
+    ///
+    /// Usernames are unique within a room. If the name belongs to someone
+    /// whose connection dropped, it's most likely them, back through the
+    /// invite link without their ticket: the newcomer replaces that seat
+    /// instead of waiting for it to expire. They're a new member, though:
+    /// without the ticket we can't be sure who it is, so a host role held by
+    /// a stand-in doesn't come back.
+    fn check_space(&self, name: &str) -> Result<Option<PeerId>, ErrorCode> {
+        let replaces = match self.members.iter().find(|m| m.name == name) {
+            Some(m) if m.away_since.is_none() => return Err(ErrorCode::NameTaken),
+            old => old.map(|m| m.id),
+        };
+        if self.members.len() - usize::from(replaces.is_some()) >= MAX_MEMBERS {
+            return Err(ErrorCode::Full);
+        }
+        Ok(replaces)
+    }
+
+    /// Give someone a seat, tell everyone else, and return the `joined`
+    /// message for them.
+    fn seat(
+        &mut self,
+        code: &str,
+        id: PeerId,
+        name: String,
+        outbox: Outbox,
+    ) -> Result<ServerMsg, ErrorCode> {
+        let replaces = self.check_space(&name)?;
+        let joined = ServerMsg::PeerJoined {
+            id,
+            name: name.clone(),
+        };
+        let ticket = random_ticket();
+        self.members.push(Member {
+            id,
+            name,
+            muted: false,
+            outbox,
+            ticket: ticket.clone(),
+            away_since: None,
+        });
+        // The old seat goes only now that the newcomer is in, so that if
+        // nobody else is connected, the host role passes to them.
+        if let Some(old) = replaces {
+            self.remove(old);
+        }
+        self.broadcast(id, &joined);
+        let peers = self
+            .members
+            .iter()
+            .filter(|m| m.id != id)
+            .map(Member::info)
+            .collect();
+        Ok(ServerMsg::Joined {
+            code: code.to_string(),
+            id,
+            host_id: self.host,
+            peers,
+            ice_servers: ice_servers(),
+            ticket,
+            muted: false,
+            locked: self.locked,
+            ask: self.ask,
+        })
+    }
+
+    /// Let someone who's waiting in. If the room is full they keep waiting.
+    fn admit(&mut self, code: &str, id: PeerId) -> Result<(), ErrorCode> {
+        let w = self.waiting.iter().find(|w| w.id == id);
+        let w = w.ok_or(ErrorCode::BadRequest)?; // gave up a moment ago
+        let (name, outbox) = (w.name.clone(), w.outbox.clone());
+        match self.seat(code, id, name, outbox.clone()) {
+            Ok(joined) => {
+                self.stop_waiting(id);
+                // Before anything else can reach them: we hold the lock.
+                let _ = outbox.try_send(joined);
+                Ok(())
+            }
+            Err(ErrorCode::Full) => Err(ErrorCode::Full),
+            Err(e) => {
+                if let Some(w) = self.stop_waiting(id) {
+                    w.turn_away(e);
+                }
+                Err(e)
+            }
+        }
     }
 
     /// Count a wrong PIN. Too many from everyone together: the room gets a
@@ -187,7 +332,19 @@ impl Rooms {
 
     /// Make a new room with `id` as its host and only member.
     /// Returns the room's code, PIN and the creator's rejoin ticket.
+    #[cfg(test)] // the server itself uses create_room_asking
     pub fn create_room(&self, id: PeerId, name: String, outbox: Outbox) -> (String, Pin, Ticket) {
+        self.create_room_asking(id, name, outbox, false)
+    }
+
+    /// `create_room`, choosing whether newcomers have to be let in.
+    pub fn create_room_asking(
+        &self,
+        id: PeerId,
+        name: String,
+        outbox: Outbox,
+        ask: bool,
+    ) -> (String, Pin, Ticket) {
         let mut rooms = self.rooms.lock().unwrap();
 
         // Pick random codes until we find one that isn't taken.
@@ -213,6 +370,8 @@ impl Rooms {
                 away_since: None,
             }],
             locked: false,
+            ask,
+            waiting: Vec::new(),
             returning_host: None,
             wrong_pins: 0,
             wrong_pins_since: Instant::now(),
@@ -223,7 +382,9 @@ impl Rooms {
 
     /// Add `id` to room `code` if the PIN is right and there's space.
     /// Tells everyone already inside, and returns the `joined` reply for the
-    /// newcomer (with the list of people already there).
+    /// newcomer (with the list of people already there). If the host wants to
+    /// be asked first, they're put on the waiting list and the reply is
+    /// `waiting`.
     ///
     /// `Result<T, E>` is either `Ok(T)` (it worked) or `Err(E)` (why not).
     #[cfg(test)] // the server itself uses join_at
@@ -260,56 +421,29 @@ impl Rooms {
         if room.locked {
             return Err(ErrorCode::LockedRoom);
         }
-        // Usernames are unique within a room. Checked after the PIN, so only
-        // people who know it can find out who's inside.
-        //
-        // If the name belongs to someone whose connection dropped, it's most
-        // likely them, back through the invite link without their ticket: the
-        // newcomer replaces that seat instead of waiting for it to expire.
-        // They're a new member, though: without the ticket we can't be sure
-        // who it is, so a host role held by a stand-in doesn't come back.
-        let replaces = match room.members.iter().find(|m| m.name == name) {
-            Some(m) if m.away_since.is_none() => return Err(ErrorCode::NameTaken),
-            old => old.map(|m| m.id),
-        };
-        if room.members.len() - usize::from(replaces.is_some()) >= MAX_MEMBERS {
-            return Err(ErrorCode::Full);
+        if !room.ask {
+            return room.seat(code, id, name, outbox);
         }
-        let joined = ServerMsg::PeerJoined {
+        // The host has to let them in. Say now if it can't work anyway (after
+        // the PIN, so only people who know it can find out who's inside).
+        room.check_space(&name)?;
+        if room.waiting.iter().any(|w| w.name == name) {
+            return Err(ErrorCode::NameTaken);
+        }
+        if room.waiting.len() >= MAX_WAITING {
+            return Err(ErrorCode::RateLimited);
+        }
+        room.send_host(ServerMsg::Knock {
             id,
             name: name.clone(),
-        };
-        let ticket = random_ticket();
-        room.members.push(Member {
+        });
+        room.waiting.push(Waiting {
             id,
             name,
-            muted: false,
             outbox,
-            ticket: ticket.clone(),
-            away_since: None,
+            since: now,
         });
-        // The old seat goes only now that the newcomer is in, so that if
-        // nobody else is connected, the host role passes to them.
-        if let Some(old) = replaces {
-            room.remove(old);
-        }
-        room.broadcast(id, &joined);
-        let peers = room
-            .members
-            .iter()
-            .filter(|m| m.id != id)
-            .map(Member::info)
-            .collect();
-        Ok(ServerMsg::Joined {
-            code: code.to_string(),
-            id,
-            host_id: room.host,
-            peers,
-            ice_servers: ice_servers(),
-            ticket,
-            muted: false,
-            locked: false, // a locked room refuses joins, so it can't be
-        })
+        Ok(ServerMsg::Waiting)
     }
 
     /// Take a seat back with its ticket: after a dropped connection, or to
@@ -361,6 +495,7 @@ impl Rooms {
             member.send(ServerMsg::PinReset {
                 pin: room.pin.clone(),
             });
+            room.show_waiting();
         }
 
         let peers = room
@@ -378,6 +513,7 @@ impl Rooms {
             ticket: ticket.clone(),
             muted,
             locked: room.locked,
+            ask: room.ask,
         };
         Ok((reply, id))
     }
@@ -391,6 +527,7 @@ impl Rooms {
         let Some(room) = rooms.get_mut(code) else {
             return;
         };
+        room.stop_waiting(id); // nothing to keep for someone not in yet
         if let Some(m) = room.members.iter_mut().find(|m| m.id == id)
             && m.outbox.same_channel(outbox)
         {
@@ -424,11 +561,25 @@ impl Rooms {
             for id in gone {
                 room.remove(id);
             }
+            let bored: Vec<PeerId> = room
+                .waiting
+                .iter()
+                .filter(|w| now.saturating_duration_since(w.since) >= WAIT_LIMIT)
+                .map(|w| w.id)
+                .collect();
+            for id in bored {
+                if let Some(w) = room.stop_waiting(id) {
+                    w.turn_away(ErrorCode::NoAnswer);
+                }
+            }
+            if room.members.is_empty() {
+                room.turn_everyone_away(ErrorCode::NotFound);
+            }
         }
         rooms.retain(|_, room| !room.members.is_empty());
     }
 
-    /// Remove `id` from room `code`. Deletes the room if it's now empty,
+    /// Remove `id` from room `code`, or from its waiting list. Deletes the room if it's now empty,
     /// which frees its code for reuse.
     pub fn leave(&self, code: &str, id: PeerId) {
         let mut rooms = self.rooms.lock().unwrap();
@@ -436,8 +587,10 @@ impl Rooms {
         let Some(room) = rooms.get_mut(code) else {
             return;
         };
+        room.stop_waiting(id);
         room.remove(id);
         if room.members.is_empty() {
+            room.turn_everyone_away(ErrorCode::NotFound);
             rooms.remove(code);
         }
     }
@@ -507,7 +660,53 @@ impl Rooms {
         Ok(())
     }
 
-    /// Host only: lock or unlock the room, and tell everyone in it.
+    /// Host only: turn "ask to join" on or off, and tell everyone in the room.
+    /// Turning it off lets in whoever is waiting: they have the PIN, and
+    /// that's all anyone needs now.
+    pub fn set_ask(&self, code: &str, by: PeerId, ask: bool) -> Result<(), ErrorCode> {
+        let mut rooms = self.rooms.lock().unwrap();
+        let room = rooms.get_mut(code).ok_or(ErrorCode::NotFound)?;
+        if room.host != by {
+            return Err(ErrorCode::BadRequest);
+        }
+        room.ask = ask;
+        for m in &room.members {
+            m.send(ServerMsg::RoomAsk { ask });
+        }
+        if !ask {
+            let ids: Vec<PeerId> = room.waiting.iter().map(|w| w.id).collect();
+            for id in ids {
+                let _ = room.admit(code, id);
+            }
+            // Whoever is left didn't fit.
+            room.turn_everyone_away(ErrorCode::Full);
+        }
+        Ok(())
+    }
+
+    /// Host only: let someone who's waiting in, or turn them away.
+    pub fn answer_knock(
+        &self,
+        code: &str,
+        by: PeerId,
+        id: PeerId,
+        allow: bool,
+    ) -> Result<(), ErrorCode> {
+        let mut rooms = self.rooms.lock().unwrap();
+        let room = rooms.get_mut(code).ok_or(ErrorCode::NotFound)?;
+        if room.host != by {
+            return Err(ErrorCode::BadRequest);
+        }
+        if allow {
+            return room.admit(code, id);
+        }
+        let w = room.stop_waiting(id).ok_or(ErrorCode::BadRequest)?;
+        w.turn_away(ErrorCode::Refused);
+        Ok(())
+    }
+
+    /// Host only: lock or unlock the room, and tell everyone in it. Locking
+    /// also turns away whoever is waiting to be let in.
     pub fn set_locked(&self, code: &str, by: PeerId, locked: bool) -> Result<(), ErrorCode> {
         let mut rooms = self.rooms.lock().unwrap();
         let room = rooms.get_mut(code).ok_or(ErrorCode::NotFound)?;
@@ -517,6 +716,9 @@ impl Rooms {
         room.locked = locked;
         for m in &room.members {
             m.send(ServerMsg::RoomLocked { locked });
+        }
+        if locked {
+            room.turn_everyone_away(ErrorCode::LockedRoom);
         }
         Ok(())
     }
@@ -1242,5 +1444,143 @@ mod tests {
         );
         assert_ne!(random_ticket(), random_ticket());
         assert_eq!(random_ticket().0.len(), 32);
+    }
+
+    /// A room that asks, with its host's inbox.
+    fn asking_room(state: &Rooms) -> (String, Pin, mpsc::Receiver<ServerMsg>) {
+        let (host_box, host_inbox) = outbox();
+        let (code, pin, _) = state.create_room_asking(1, "ANA".into(), host_box, true);
+        (code, pin, host_inbox)
+    }
+
+    /// Everything waiting in an inbox, in short.
+    fn drain(inbox: &mut mpsc::Receiver<ServerMsg>) -> Vec<String> {
+        std::iter::from_fn(|| inbox.try_recv().ok())
+            .map(|m| match m {
+                ServerMsg::Joined { peers, .. } => format!("joined {}", peers.len()),
+                ServerMsg::Knock { id, name } => format!("knock {id} {name}"),
+                ServerMsg::KnockGone { id } => format!("gone {id}"),
+                ServerMsg::PeerJoined { id, .. } => format!("in {id}"),
+                ServerMsg::Error { error } => format!("{error:?}"),
+                _ => "other".into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn asking_host_lets_people_in_or_not() {
+        let state = Rooms::default();
+        let (code, pin, mut host) = asking_room(&state);
+        let (ben_box, mut ben) = outbox();
+        let (cat_box, mut cat) = outbox();
+
+        // A wrong PIN never bothers the host.
+        let wrong = Pin(if pin.0 == "0000" { "1111" } else { "0000" }.into());
+        let bad = state.join(&code, &wrong, 9, "EVE".into(), outbox().0);
+        assert_eq!(bad.unwrap_err(), ErrorCode::BadPin);
+        assert!(drain(&mut host).is_empty());
+
+        for (id, name, b) in [(2, "BEN", ben_box), (3, "CAT", cat_box)] {
+            let reply = state.join(&code, &pin, id, name.into(), b).unwrap();
+            assert!(matches!(reply, ServerMsg::Waiting));
+        }
+        assert_eq!(drain(&mut host), ["knock 2 BEN", "knock 3 CAT"]);
+
+        // Only the host can answer; waiting people can't reach anyone.
+        assert!(state.answer_knock(&code, 2, 2, true).is_err());
+        state.relay(&code, 2, 1, sdp());
+        assert!(drain(&mut host).is_empty());
+
+        state.answer_knock(&code, 1, 2, true).unwrap();
+        state.answer_knock(&code, 1, 3, false).unwrap();
+        assert_eq!(drain(&mut host), ["in 2", "gone 2", "gone 3"]);
+        assert_eq!(drain(&mut ben), ["joined 1"]);
+        assert_eq!(drain(&mut cat), ["Refused"]);
+        assert!(state.answer_knock(&code, 1, 3, true).is_err()); // too late
+    }
+
+    #[test]
+    fn requests_follow_the_host_role() {
+        let state = Rooms::default();
+        let (host_box, _host) = outbox();
+        let (code, pin, ticket) = state.create_room(1, "ANA".into(), host_box.clone());
+        let (ben_box, mut ben) = outbox();
+        state.join(&code, &pin, 2, "BEN".into(), ben_box).unwrap();
+        state.set_ask(&code, 1, true).unwrap();
+        state
+            .join(&code, &pin, 3, "CAT".into(), outbox().0)
+            .unwrap();
+
+        // The host drops: the stand-in sees who's waiting...
+        drain(&mut ben);
+        state.disconnect(&code, 1, &host_box, Instant::now());
+        assert!(drain(&mut ben).contains(&"knock 3 CAT".to_string()));
+        // ...and so does the host once they're back.
+        let (new_box, mut host) = outbox();
+        state.rejoin(&code, &ticket, new_box).unwrap();
+        assert!(drain(&mut host).contains(&"knock 3 CAT".to_string()));
+    }
+
+    #[test]
+    fn waiting_ends_when_it_should() {
+        let state = Rooms::default();
+        let now = Instant::now();
+        let wait = |code: &str, pin: &Pin, id, name: &str| {
+            let (b, inbox) = outbox();
+            state
+                .join_at(code, pin, id, name.into(), b.clone(), now)
+                .unwrap();
+            (b, inbox)
+        };
+
+        // They give up: the host's list forgets them.
+        let (code, pin, mut host) = asking_room(&state);
+        let (b, _inbox) = wait(&code, &pin, 2, "BEN");
+        state.disconnect(&code, 2, &b, now);
+        assert_eq!(drain(&mut host), ["knock 2 BEN", "gone 2"]);
+
+        // Nobody answers.
+        let (_b, mut inbox) = wait(&code, &pin, 3, "CAT");
+        state.sweep(now + WAIT_LIMIT);
+        assert_eq!(drain(&mut inbox), ["NoAnswer"]);
+
+        // Locked, switched to open, and the last person leaving.
+        let (_b, mut inbox) = wait(&code, &pin, 4, "DAN");
+        state.set_locked(&code, 1, true).unwrap();
+        assert_eq!(drain(&mut inbox), ["LockedRoom"]);
+        state.set_locked(&code, 1, false).unwrap();
+        let (_b, mut inbox) = wait(&code, &pin, 5, "EVE");
+        state.set_ask(&code, 1, false).unwrap();
+        assert_eq!(drain(&mut inbox), ["joined 1"]);
+        state.leave(&code, 5);
+        state.set_ask(&code, 1, true).unwrap();
+        let (_b, mut inbox) = wait(&code, &pin, 6, "FAY");
+        state.leave(&code, 1);
+        assert_eq!(drain(&mut inbox), ["NotFound"]);
+        assert_eq!(state.room_count(), 0);
+    }
+
+    #[test]
+    fn waiting_list_is_limited_and_a_full_room_keeps_people_waiting() {
+        let state = Rooms::default();
+        let (code, pin, _host) = asking_room(&state);
+        let mut boxes = Vec::new();
+        for id in 2..10 {
+            let (b, inbox) = outbox();
+            boxes.push(inbox);
+            state.join(&code, &pin, id, format!("P{id}"), b).unwrap();
+        }
+        let same = state.join(&code, &pin, 20, "P2".into(), outbox().0);
+        assert_eq!(same.unwrap_err(), ErrorCode::NameTaken);
+        let ninth = state.join(&code, &pin, 21, "LATE".into(), outbox().0);
+        assert_eq!(ninth.unwrap_err(), ErrorCode::RateLimited);
+
+        for id in 2..9 {
+            state.answer_knock(&code, 1, id, true).unwrap();
+        }
+        assert_eq!(state.answer_knock(&code, 1, 9, true), Err(ErrorCode::Full));
+        state.leave(&code, 2);
+        state.answer_knock(&code, 1, 9, true).unwrap();
+        assert_eq!(drain(&mut boxes[7]), ["joined 7"]);
     }
 }

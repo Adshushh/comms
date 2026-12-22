@@ -31,7 +31,11 @@ type Props = {
   onKick: (id: PeerId) => void
   onNewPin: () => void
   onLock: (locked: boolean) => void
+  onAnswerKnock: (id: PeerId, allow: boolean) => void
 }
+
+/** A room holds 8, you included. */
+const MAX_OTHERS = 7
 
 type Person = { id: PeerId; name: string; muted: boolean; isMe: boolean }
 
@@ -134,6 +138,34 @@ export default function RoomPage(props: Props) {
           <GearIcon />
         </button>
       </header>
+
+      {/* Always there, so screen readers announce new requests. */}
+      <ul className={styles.knocks} aria-live="polite" aria-label="Asking to join">
+        {room.knocks.map((k) => (
+          <li key={k.id} className={styles.knock}>
+            <span className={styles.knockText}>
+              <span className={styles.knockName}>{k.name}</span> WANTS TO JOIN
+            </span>
+            <span className={styles.knockButtons}>
+              <button
+                className={styles.button}
+                onClick={() => props.onAnswerKnock(k.id, false)}
+                aria-label={`Refuse ${k.name}`}
+              >
+                REFUSE
+              </button>
+              <button
+                className={`${styles.button} ${styles.fill}`}
+                onClick={() => props.onAnswerKnock(k.id, true)}
+                disabled={room.peers.length >= MAX_OTHERS}
+                aria-label={`Let ${k.name} in`}
+              >
+                {room.peers.length >= MAX_OTHERS ? 'ROOM FULL' : 'LET IN'}
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
 
       {/* The names, with the gear menu beside them when it's open
           (on a phone there's no room beside them, so it slides over them). */}

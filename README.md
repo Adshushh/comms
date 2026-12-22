@@ -137,6 +137,7 @@ A 4-digit PIN has only 10,000 combinations, so the server does the heavy lifting
 - **Guessing one room:** 5 wrong PINs locks that IP out of the room for 5 minutes. After 30 wrong PINs from *anyone*, the room gets a new PIN.
 - **Sweeping for rooms:** 20 failed tries a minute per IP, over about 8 million possible codes.
 - **Invite links:** the PIN sits after the `#`, which browsers never send to the server.
+- **Ask first:** the host can choose to approve each newcomer. Until then, someone waiting learns nothing about the room, not even who's in it.
 - **Host powers** are checked on the server, not just hidden in the page.
 - **Relay logins** are signed, made fresh for each person, and expire after 24 hours. The relay won't reach into the private network around it, including the cloud metadata service.
 - **The browser** enforces a strict Content-Security-Policy, and other websites can't open connections to the server.

@@ -52,6 +52,9 @@ pub enum ClientMsg {
     Create {
         #[serde(default)]
         name: String,
+        /// Start with "ask to join" on (see `SetAsk`).
+        #[serde(default)]
+        ask: bool,
     },
     Join {
         code: String,
@@ -79,6 +82,15 @@ pub enum ClientMsg {
     /// Host only: stop (or allow) new people joining, even with the PIN.
     Lock {
         locked: bool,
+    },
+    /// Host only: must newcomers with the right PIN be let in by the host?
+    SetAsk {
+        ask: bool,
+    },
+    /// Host only: let someone who's waiting in, or turn them away.
+    AnswerKnock {
+        id: PeerId,
+        allow: bool,
     },
     /// Take your seat back (same id, name and host status) with your ticket.
     Rejoin {
@@ -116,6 +128,20 @@ pub enum ServerMsg {
         /// Your own mute state (it's kept across a rejoin).
         muted: bool,
         locked: bool,
+        ask: bool,
+    },
+    /// Reply to `join` when the host has to let you in first. Later comes
+    /// `joined`, or an error. Says nothing about the room or who's in it.
+    Waiting,
+    /// To the host: someone with the right PIN is asking to join.
+    Knock {
+        id: PeerId,
+        name: String,
+    },
+    /// To the host: that person is no longer waiting (let in, turned away,
+    /// or gave up).
+    KnockGone {
+        id: PeerId,
     },
     Error {
         error: ErrorCode,
@@ -151,6 +177,10 @@ pub enum ServerMsg {
     RoomLocked {
         locked: bool,
     },
+    /// The host turned "ask to join" on or off. Sent to everyone in the room.
+    RoomAsk {
+        ask: bool,
+    },
     /// Your seat was taken over with your ticket (you opened the room in
     /// another tab). This connection is no longer in the room.
     Replaced,
@@ -179,6 +209,10 @@ pub struct IceServer {
 pub enum ErrorCode {
     NotFound,
     BadPin,
+    /// The host turned you away.
+    Refused,
+    /// You asked to join and the host didn't answer in time.
+    NoAnswer,
     /// Too many wrong PINs from this address: wait a few minutes.
     Locked,
     /// The host locked the room: nobody new can join.
@@ -217,7 +251,7 @@ mod tests {
         assert!(matches!(msg, ClientMsg::ResetPin));
 
         let msg: ClientMsg = serde_json::from_str(r#"{"type":"create"}"#).unwrap();
-        assert!(matches!(msg, ClientMsg::Create { name } if name.is_empty()));
+        assert!(matches!(msg, ClientMsg::Create { name, ask: false } if name.is_empty()));
     }
 
     #[test]
@@ -246,6 +280,7 @@ mod tests {
             ticket: Ticket("t0k3n".into()),
             muted: false,
             locked: false,
+            ask: false,
         };
         assert_eq!(
             serde_json::to_value(&msg).unwrap(),
@@ -258,7 +293,7 @@ mod tests {
                 "iceServers": [{"urls": ["stun:stun.example.com:3478"]}],
                 "ticket": "t0k3n",
                 "muted": false,
-                "locked": false
+                "locked": false, "ask": false
             })
         );
     }

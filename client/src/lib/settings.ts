@@ -20,6 +20,8 @@ export type Settings = {
    * and not yours. null = not chosen: on wherever there's a relay.
    */
   hideIp: boolean | null
+  /** For rooms you create: do newcomers have to be let in by you? */
+  askToJoin: boolean
 }
 
 const KEY = 'squack:settings'
@@ -31,6 +33,7 @@ const DEFAULTS: Settings = {
   pushToTalk: false,
   pttKey: 'Space',
   hideIp: null,
+  askToJoin: false,
 }
 
 export function loadSettings(): Settings {

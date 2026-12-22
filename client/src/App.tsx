@@ -14,6 +14,7 @@ import Home from './pages/Home'
 import RoomPage from './pages/RoomPage'
 import SettingsPanel from './pages/SettingsPanel'
 import TabClash from './pages/TabClash'
+import WaitingScreen from './pages/WaitingScreen'
 
 type JoinMsg = Extract<ClientMsg, { type: 'join' }>
 
@@ -28,6 +29,9 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   // A join that's waiting on "already in this room in another tab?".
   const [clash, setClash] = useState<JoinMsg | null>(null)
+  // The room whose host has to let us in, while we wait for the answer.
+  const [waitingFor, setWaitingFor] = useState<string | null>(null)
+  const askedFor = useRef('')
   // Opened from an invite link? Used once: after you've been in the room,
   // going home shows the normal CREATE / JOIN page.
   const [invite, setInvite] = useState(INVITE)
@@ -192,6 +196,7 @@ export default function App() {
     setResume(null)
     setRoom(null)
     setBusy(false)
+    setWaitingFor(null)
     setError(message)
   }
 
@@ -307,6 +312,8 @@ export default function App() {
           peers: [],
           myMuted: false,
           locked: false,
+          ask: loadSettings().askToJoin, // what we asked for in `create`
+          knocks: [],
         })
         setBusy(false)
         void startVoice(msg.id, msg.iceServers, []) // nobody to call yet
@@ -325,6 +332,8 @@ export default function App() {
                 hostId: msg.hostId,
                 peers: msg.peers,
                 locked: msg.locked,
+                ask: msg.ask,
+                knocks: [], // if we're host, the server sends them again
                 myMuted: msg.muted,
               },
           )
@@ -346,7 +355,10 @@ export default function App() {
           peers: msg.peers,
           myMuted: msg.muted,
           locked: msg.locked,
+          ask: msg.ask,
+          knocks: [],
         })
+        setWaitingFor(null)
         setBusy(false)
         // We're the newcomer, so we call everyone already here.
         void startVoice(
@@ -354,6 +366,10 @@ export default function App() {
           msg.iceServers,
           msg.peers.map((p) => p.id),
         )
+        break
+      case 'waiting':
+        setBusy(false)
+        setWaitingFor(askedFor.current)
         break
       case 'signal':
         handleSignal(msg.from, msg.data as SignalData)
@@ -388,6 +404,7 @@ export default function App() {
           voice.current?.hangUp(msg.id)
           detector.current?.remove(msg.id)
         }
+        if (msg.type === 'knock') voice.current?.knock()
         // Everything else updates the room. `setRoom(fn)` gives us the latest
         // room even if several messages arrive back to back.
         setRoom((current) => current && updateRoom(current, msg))
@@ -426,6 +443,7 @@ export default function App() {
 
   /** Connect to the server and send the first message (create or join). */
   async function connect(first: ClientMsg) {
+    if (first.type === 'join') askedFor.current = first.code.toUpperCase()
     try {
       conn.current = await openConnection(handleMessage, lost)
       conn.current.send(first)
@@ -464,6 +482,12 @@ export default function App() {
             canHideIp={canHideIp}
             micLevel={micLevel}
             onChange={changeSettings}
+            // Host only: others don't get to choose.
+            ask={room.hostId === room.myId ? room.ask : null}
+            onAsk={(ask) => {
+              conn.current?.send({ type: 'set-ask', ask })
+              changeSettings({ askToJoin: ask }) // the same for your next room
+            }}
           />
         }
         onVolume={(id, percent) => {
@@ -475,6 +499,7 @@ export default function App() {
         onKick={(id) => conn.current?.send({ type: 'kick', id })}
         onNewPin={() => conn.current?.send({ type: 'reset-pin' })}
         onLock={(locked) => conn.current?.send({ type: 'lock', locked })}
+        onAnswerKnock={(id, allow) => conn.current?.send({ type: 'answer-knock', id, allow })}
         pushToTalk={settings.pushToTalk ? settings.pttKey : null}
         talking={talking}
         reconnecting={reconnecting}
@@ -502,10 +527,11 @@ export default function App() {
         busy={busy}
         error={error}
         onClearError={() => setError('')}
-        onCreate={(name) => start({ type: 'create', name })}
+        onCreate={(name) => start({ type: 'create', name, ask: settings.askToJoin })}
         onJoin={(code, pin, name) => start({ type: 'join', code, pin, name })}
         invite={invite}
       />
+      {waitingFor && <WaitingScreen code={waitingFor} onCancel={() => goHome()} />}
       {/* Shown over the join form, so CANCEL leaves the form as it was. */}
       {clash && (
         <TabClash
