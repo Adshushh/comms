@@ -20,6 +20,7 @@ type Props = {
 /** The gear menu: mic volume (with a level bar), devices, push-to-talk, hide my IP, theme. */
 export default function SettingsPanel(props: Props) {
   const { settings, devices, hasMic, canPickSpeaker } = props
+  const hidden = settings.hideIp ?? props.canHideIp // not chosen = on if possible
 
   return (
     <div className={styles.panel}>
@@ -95,14 +96,16 @@ export default function SettingsPanel(props: Props) {
         <Segments
           label="Hide my IP"
           options={[
-            ['OFF', !settings.hideIp, () => props.onChange({ hideIp: false })],
-            ['ON', settings.hideIp, () => props.onChange({ hideIp: true })],
+            ['OFF', !hidden, () => props.onChange({ hideIp: false })],
+            ['ON', hidden, () => props.onChange({ hideIp: true })],
           ]}
         />
         <span className={styles.hint}>
-          {!props.canHideIp && settings.hideIp
+          {hidden && !props.canHideIp
             ? 'NO RELAY AVAILABLE: TURN THIS OFF TO TALK'
-            : 'SENDS YOUR VOICE THROUGH A RELAY. MAY ADD DELAY. PEOPLE ALREADY HERE MAY HAVE SEEN YOUR IP'}
+            : hidden
+              ? 'YOUR VOICE GOES THROUGH A RELAY. OFF MAY CUT THE DELAY, BUT SHOWS YOUR IP TO THE ROOM'
+              : 'PEOPLE IN THE ROOM CAN SEE YOUR IP'}
         </span>
       </section>
 

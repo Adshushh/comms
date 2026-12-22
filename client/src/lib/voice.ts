@@ -83,8 +83,8 @@ export class Voice {
   /** Counts mic switches, so only the latest one takes effect. */
   private micSwitch = 0
   private closed = false
-  /** "Hide my IP": only ever use the relay (see lib/hideip.ts). */
-  private hideIp: boolean
+  /** The "hide my IP" setting (null = not chosen). */
+  private hideIp: boolean | null
   private myId: PeerId
   private iceServers: IceServer[]
   /** Sends a `signal` to one person through the server. */
@@ -96,7 +96,7 @@ export class Voice {
     myId: PeerId,
     mic: MediaStream | null,
     iceServers: IceServer[],
-    hideIp: boolean,
+    hideIp: boolean | null,
     sendSignal: (to: PeerId, data: SignalData) => void,
     onAudio: (id: PeerId, stream: MediaStream) => void,
   ) {
@@ -112,7 +112,7 @@ export class Voice {
     this.iceServers = iceServers
     this.hideIp = hideIp
     this.sendSignal = (to, data) => {
-      const safe = this.hideIp ? withoutMyIp(data) : data
+      const safe = this.hidden ? withoutMyIp(data) : data
       if (safe) sendSignal(to, safe)
     }
     this.onAudio = onAudio
@@ -165,10 +165,20 @@ export class Voice {
     return this.iceServers.some((s) => s.urls.some((url) => /^turns?:/.test(url)))
   }
 
+  /**
+   * Are we only using the relay (see lib/hideip.ts)? By default yes, if there
+   * is one. Someone who picked ON themselves stays hidden even without a
+   * relay: better no call than giving away their address.
+   */
+  private get hidden(): boolean {
+    return this.hideIp ?? this.canHideIp
+  }
+
   /** Hide (or stop hiding) your IP. Every line is made again, so the sound drops for a moment. */
   setHideIp(hide: boolean) {
-    if (hide === this.hideIp) return
+    const before = this.hidden
     this.hideIp = hide
+    if (this.hidden === before) return
     for (const id of [...this.lines.keys()]) {
       this.call(id).catch((e) => console.warn('call failed', e))
     }
@@ -298,7 +308,7 @@ export class Voice {
   private open(id: PeerId, call: string | undefined, calling: boolean): Line {
     const pc = new RTCPeerConnection({
       iceServers: this.iceServers,
-      iceTransportPolicy: this.hideIp ? 'relay' : 'all',
+      iceTransportPolicy: this.hidden ? 'relay' : 'all',
     })
     const audio = new Audio()
     audio.autoplay = true

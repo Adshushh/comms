@@ -33,8 +33,8 @@ Press **CREATE ROOM** and you get a code like `KXMRP` and a PIN like `4821`. Sen
 
 | | |
 |:--|:--|
-| **0.6 s** | from pressing GO to hearing audio, on a direct connection |
-| **1.0 s** | the same, with all audio forced through the relay |
+| **1.0 s** | from pressing GO to hearing audio, with your IP hidden (the default) |
+| **0.6 s** | the same, on a direct connection |
 | **0.6%** | of the sound goes missing when the network loses 10% of packets (it was 6.7%) |
 | **5.4 MiB** | server memory with 16 people connected |
 | **31 MB** | server Docker image |
@@ -91,11 +91,11 @@ Two colours, one font, no cards. The home page is the two buttons.
 
 ## How it works
 
-<img src="docs/architecture.svg" alt="Browsers send voice directly to each other. The Rust server only handles setup, and coturn relays audio when no direct path works." width="100%">
+<img src="docs/architecture.svg" alt="Every browser in a room is connected to every other one. The Rust server only handles setup, and coturn relays the audio." width="100%">
 
-**Your voice doesn't go through the app server.** Browsers connect to each other with WebRTC and send encrypted audio directly. The Rust server only introduces them: it owns the rooms, codes and PINs, and passes along the setup messages.
+**Your voice doesn't go through the app server.** Every browser has its own WebRTC connection to every other one. The Rust server only introduces them: it owns the rooms, codes and PINs, and passes along the setup messages.
 
-Some networks block direct connections. Then **coturn** relays the audio instead, still encrypted, so the relay can't listen in.
+By default, those connections pass through a relay, **coturn**, so nobody in the room learns your IP address. The audio is encrypted from browser to browser, so the relay can't listen in. Turn off **HIDE MY IP** in the settings and your browser connects directly where the network allows it, usually with less delay.
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#DAD8D1','primaryTextColor':'#1C1C1C','primaryBorderColor':'#1C1C1C','actorBkg':'#DAD8D1','actorTextColor':'#1C1C1C','actorBorder':'#1C1C1C','noteBkgColor':'#1C1C1C','noteTextColor':'#DAD8D1','noteBorderColor':'#DAD8D1','signalColor':'#8a8984','signalTextColor':'#8a8984','actorLineColor':'#8a8984'}}}%%
@@ -111,15 +111,15 @@ sequenceDiagram
     S->>N: offer from KAI
     N->>S: answer for KAI
     S->>K: answer from NOVA
-    K-->>N: encrypted voice, browser to browser
-    N-->>K: encrypted voice, browser to browser
+    K-->>N: encrypted voice, through the relay
+    N-->>K: encrypted voice, through the relay
 ```
 
 The newcomer always makes the call and everyone else only answers, so two people never call each other at the same moment.
 
 ### Why 8 people?
 
-In a mesh, everyone sends their voice to everyone else. That gives the lowest delay and a server that costs almost nothing, but it grows fast:
+In a mesh, everyone sends their voice to everyone else. The app server never touches the audio, so it stays tiny, but the number of connections grows fast:
 
 | People | Connections in the room | Voice streams each person uploads |
 |:-:|:-:|:-:|
@@ -141,7 +141,7 @@ A 4-digit PIN has only 10,000 combinations, so the server does the heavy lifting
 - **Relay logins** are signed, made fresh for each person, and expire after 24 hours. The relay won't reach into the private network around it, including the cloud metadata service.
 - **The browser** enforces a strict Content-Security-Policy, and other websites can't open connections to the server.
 
-**Hiding your IP:** direct connections mean the people in your room can see your IP address, as with any peer-to-peer call. **HIDE MY IP** in the settings sends your voice through the relay instead, so they only see the relay's address. It can add some delay, and it can't take back an address someone has already seen. The relay is Cloudflare's when a key is set, with my own coturn as the fallback.
+**Your IP address:** in a normal peer-to-peer call, everyone can see everyone's IP. Here it's hidden by default: your voice goes through the relay, and the page removes any other address before the setup messages leave. The cost is some delay and relay traffic. Without a relay (running it locally), calls are direct. A Cloudflare key is optional: with one set, their relay is used and coturn is the fallback.
 
 ## Things that broke, and what they taught me
 

@@ -442,7 +442,7 @@ export default function App() {
     if (change.micVolume !== undefined) voice.current?.setMicVolume(change.micVolume)
     if (change.inputId !== undefined) void voice.current?.setInput(change.inputId)
     if (change.outputId !== undefined) voice.current?.setOutput(change.outputId).catch(() => {})
-    if (change.hideIp !== undefined) voice.current?.setHideIp(change.hideIp)
+    if (change.hideIp != null) voice.current?.setHideIp(change.hideIp)
     if (change.theme) setScheme(change.theme)
   }
 
