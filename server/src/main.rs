@@ -6,6 +6,7 @@
 
 mod limits;
 mod protocol;
+mod proxy;
 mod rooms;
 mod security;
 
@@ -13,7 +14,7 @@ use axum::{
     Router,
     extract::ws::{Message, WebSocket, WebSocketUpgrade},
     extract::{ConnectInfo, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
 };
@@ -34,6 +35,8 @@ struct App {
     /// Open connections per IP (an `Arc` so each connection's slot can
     /// hand itself back when it closes).
     conns: Arc<ConnLimit>,
+    /// Read the client IP from `X-Forwarded-For` (only behind Caddy).
+    trust_proxy: bool,
 }
 
 // `#[tokio::main]` turns `main` into an async function by starting the tokio
@@ -46,7 +49,14 @@ async fn main() {
     // The shared state. `Arc` = "atomically reference counted": a pointer
     // that many tasks can hold at once. Every connection gets a cheap copy of
     // the pointer, and they all see the same rooms.
-    let app = Arc::new(App::default());
+    let trust_proxy = proxy::trust_proxy_from_env();
+    if trust_proxy {
+        tracing::info!("TRUST_PROXY on: client IPs come from X-Forwarded-For");
+    }
+    let app = Arc::new(App {
+        trust_proxy,
+        ..App::default()
+    });
 
     // Background task: once a minute, forget old lockout/rate-limit entries.
     // `tokio::spawn` starts a task that runs alongside everything else.
@@ -102,11 +112,11 @@ async fn main() {
 async fn ws_handler(
     State(app): State<Arc<App>>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    // TODO(deploy): behind Caddy every connection comes from Caddy's IP, so
-    // the real client IP will have to be read from the X-Forwarded-For header.
-    let ip = addr.ip();
+    // Behind Caddy, `addr` is Caddy's IP; the real one is in a header.
+    let ip = proxy::client_ip(addr.ip(), &headers, app.trust_proxy);
     // Too many connections open from this IP already: refuse before the
     // WebSocket even starts (HTTP 429 "Too Many Requests").
     let Some(slot) = app.conns.try_open(ip) else {
@@ -156,7 +166,7 @@ async fn handle_socket(mut socket: WebSocket, app: Arc<App>, ip: IpAddr, _slot: 
         room: None,
         outbox,
     };
-    tracing::info!(id = conn.id, "client connected");
+    tracing::info!(id = conn.id, ip = %conn.ip, "client connected");
 
     let mut last_heard = Instant::now();
     // Last moment this connection was in a room (or when it opened).

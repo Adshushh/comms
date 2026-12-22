@@ -5,6 +5,8 @@ services:
   server:
     build: ./server
     restart: unless-stopped
+    environment:
+      TRUST_PROXY: "1"
 
   # Caddy: serves the website and passes /ws on to "server".
   web:
