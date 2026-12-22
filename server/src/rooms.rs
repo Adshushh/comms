@@ -23,8 +23,9 @@ const MAX_NAME_CHARS: usize = 12;
 /// Mesh limit: everyone connects to everyone, so keep rooms small.
 pub const MAX_MEMBERS: usize = 8;
 /// After a dropped connection (not LEAVE), your seat is kept this long so
-/// you can rejoin with your ticket.
-pub const REJOIN_GRACE: Duration = Duration::from_secs(20);
+/// you can rejoin with your ticket. Long enough for a Wi-Fi blip, a reload,
+/// or a background tab that Chrome only wakes about once a minute.
+pub const REJOIN_GRACE: Duration = Duration::from_secs(60);
 
 /// The sending end of a connection's "outbox": a queue of messages waiting to
 /// be written to that person's WebSocket. Anyone holding it can drop a message

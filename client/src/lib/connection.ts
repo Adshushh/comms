@@ -49,3 +49,26 @@ export function openConnection(
     }
   })
 }
+
+/**
+ * Wait `ms` before trying the server again, but stop waiting as soon as the
+ * tab is shown again or the network comes back: a background tab's timers
+ * can be slowed to once a minute, and the user looking at the tab is the
+ * moment it matters most.
+ */
+export function retryPause(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms)
+    function onShow() {
+      if (document.visibilityState === 'visible') done()
+    }
+    function done() {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onShow)
+      window.removeEventListener('online', done)
+      resolve()
+    }
+    document.addEventListener('visibilitychange', onShow)
+    window.addEventListener('online', done)
+  })
+}

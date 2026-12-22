@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { openConnection, type Connection } from './lib/connection'
+import { retryPause, openConnection, type Connection } from './lib/connection'
 import { canPickSpeaker, getMic, listDevices, type Devices } from './lib/mic'
 import { cleanName, saveName } from './lib/name'
 import { ERROR_TEXT, type ClientMsg, type IceServer, type PeerId, type ServerMsg } from './lib/protocol'
@@ -251,20 +251,26 @@ export default function App() {
   /** The connection dropped. In a room: try to get back in. Otherwise: home. */
   function lost() {
     conn.current = null
+    console.info('squack: connection to the server dropped at', new Date().toLocaleTimeString())
     if (inRoom.current && seat.current) void reconnect(seat.current)
     else goHome('Connection lost')
   }
 
   /**
-   * Keep trying to reconnect (every 1.5s, for up to 20s, which is how long
-   * the server keeps our seat), then rejoin with our ticket. Voice lines go
-   * peer to peer, so they may keep working the whole time.
+   * Keep trying to reconnect, then rejoin with our ticket. The server holds
+   * our seat for 60 s and is the one who says when it's gone (an error reply).
+   * Voice lines go peer to peer, so they may keep working the whole time.
+   *
+   * Counts attempts rather than watching the clock: Chrome may run timers in
+   * a background tab only once a minute, and a clock-based limit would then
+   * give up after a single real try. Showing the tab again, or the network
+   * coming back, cuts the wait short (retryPause).
    */
   async function reconnect(mySeat: { code: string; ticket: string }) {
     rejoining.current = true
     setReconnecting(true)
-    const giveUpAt = Date.now() + 20_000
-    while (inRoom.current && Date.now() < giveUpAt) {
+    // 40 tries, 1.5 s apart = 60 s in a tab that isn't throttled.
+    for (let attempt = 0; attempt < 40 && inRoom.current; attempt++) {
       try {
         const c = await openConnection(handleMessage, lost)
         if (!inRoom.current) return c.close() // left meanwhile
@@ -272,7 +278,7 @@ export default function App() {
         c.send({ type: 'rejoin', code: mySeat.code, ticket: mySeat.ticket })
         return // the reply ("joined" or an error) arrives as a message
       } catch {
-        await new Promise((r) => setTimeout(r, 1500)) // server unreachable: wait, retry
+        await retryPause(1500) // server unreachable: wait, retry
       }
     }
     if (inRoom.current) goHome('Connection lost')

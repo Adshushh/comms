@@ -1,12 +1,12 @@
 // Reloading the page shouldn't throw you out of the room.
 //
 // When a page reloads, its WebSocket just closes (no LEAVE), so the server
-// keeps the seat for 20 seconds, the same as for a dropped connection. If the
+// keeps the seat for 60 seconds, the same as for a dropped connection. If the
 // new page still has the rejoin ticket, it can take the seat straight back.
 //
 // sessionStorage is like localStorage but per tab: it survives a reload, and
 // it's gone when the tab is closed. So closing the tab still leaves the room
-// (after the 20 s), and a different tab never picks up this tab's seat.
+// (after 60 s), and a different tab never picks up this tab's seat.
 
 const KEY = 'squack:seat'
 
