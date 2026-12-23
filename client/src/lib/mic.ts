@@ -1,5 +1,6 @@
 // shows the mic popup. null = no mic or they said no
-export async function getMic(deviceId = ''): Promise<MediaStream | null> {
+// browserNoise off when rnnoise does it, using both muffles the voice
+export async function getMic(deviceId = '', browserNoise = true): Promise<MediaStream | null> {
   try {
     // mediaDevices doesn't exist on plain http, catch handles it
     return await navigator.mediaDevices.getUserMedia({
@@ -7,7 +8,7 @@ export async function getMic(deviceId = ''): Promise<MediaStream | null> {
         // falls back to any mic if this one is unplugged
         deviceId: deviceId ? { ideal: deviceId } : undefined,
         echoCancellation: true,
-        noiseSuppression: true,
+        noiseSuppression: browserNoise,
         autoGainControl: true,
       },
     })

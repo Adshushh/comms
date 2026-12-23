@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { retryPause, openConnection, type Connection } from './lib/connection'
+import { loadDenoiser } from './lib/denoise'
 import { canPickSpeaker, getMic, listDevices, type Devices } from './lib/mic'
 import { cleanName, saveName } from './lib/name'
 import { ERROR_TEXT, type ClientMsg, type IceServer, type PeerId, type ServerMsg } from './lib/protocol'
@@ -182,7 +183,9 @@ export default function App() {
     // settings state can be old in here
     const saved = loadSettings()
     const run = ++voiceRun.current
-    const mic = await getMic(saved.inputId)
+    const denoiser = saved.strongNoise ? await loadDenoiser() : null
+    if (run !== voiceRun.current) return
+    const mic = await getMic(saved.inputId, !denoiser)
     if (run !== voiceRun.current) {
       // left while the popup was open
       for (const t of mic?.getTracks() ?? []) t.stop()
@@ -203,6 +206,7 @@ export default function App() {
     voice.current = new Voice(
       myId,
       mic,
+      denoiser,
       iceServers,
       saved.hideIp,
       (to, data) => conn.current?.send({ type: 'signal', to, data }),
@@ -394,6 +398,7 @@ export default function App() {
   }
 
   async function connect(first: ClientMsg) {
+    if (settings.strongNoise) void loadDenoiser() // so it's ready by the time we're in
     if (first.type === 'join') askedFor.current = first.code.toUpperCase()
     try {
       conn.current = await openConnection(handleMessage, lost)
@@ -409,6 +414,9 @@ export default function App() {
     saveSettings(next)
     if (change.micVolume !== undefined) voice.current?.setMicVolume(change.micVolume)
     if (change.inputId !== undefined) void voice.current?.setInput(change.inputId)
+    if (change.strongNoise !== undefined) {
+      void voice.current?.setStrongNoise(change.strongNoise, settings.inputId)
+    }
     if (change.outputId !== undefined) voice.current?.setOutput(change.outputId).catch(() => {})
     if (change.hideIp != null) voice.current?.setHideIp(change.hideIp)
     if (change.theme) setScheme(change.theme)

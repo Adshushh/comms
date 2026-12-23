@@ -75,6 +75,22 @@ export default function SettingsPanel(props: Props) {
       </section>
 
       <section className={styles.section}>
+        <span className={styles.label}>NOISE REMOVAL</span>
+        <Segments
+          label="Noise removal"
+          options={[
+            ['BASIC', !settings.strongNoise, () => props.onChange({ strongNoise: false })],
+            ['STRONG', settings.strongNoise, () => props.onChange({ strongNoise: true })],
+          ]}
+        />
+        <span className={styles.hint}>
+          {settings.strongNoise
+            ? 'CUTS FANS, KEYBOARDS AND BACKGROUND NOISE'
+            : "USES THE BROWSER'S OWN NOISE REMOVAL"}
+        </span>
+      </section>
+
+      <section className={styles.section}>
         <span className={styles.label}>SPEAKER</span>
         <DevicePicker
           devices={devices.outputs}

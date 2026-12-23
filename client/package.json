@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@fontsource/archivo-black": "^5.3.1",
+    "@sapphi-red/web-noise-suppressor": "^0.4.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

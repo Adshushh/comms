@@ -1,3 +1,6 @@
+import { RnnoiseWorkletNode } from '@sapphi-red/web-noise-suppressor'
+import workletUrl from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url'
+import { loadDenoiser } from './denoise'
 import { getMic } from './mic'
 import type { IceServer, PeerId } from './protocol'
 import { tuneForVoice } from './sdp'
@@ -5,7 +8,7 @@ import { withoutMyIp } from './hideip'
 import { Volume } from './volume'
 
 // one connection to every other person. the server only passes setup messages.
-// 
+//
 // new person calls everyone already inside. after a drop two people can call
 // each other at the same time, then the lower id wins and the other one answers
 
@@ -46,13 +49,17 @@ export class Voice {
   private wake = () => void this.ctx.resume()
   // null = listen only
   private mic: MediaStream | null
-  // mic -> micVolume -> sending. changing the mic doesn't touch the connections
+  // mic -> denoiser -> micVolume -> sending. changing the mic doesn't touch the connections
   private micSource: MediaStreamAudioSourceNode | null = null
+  // null = the browser removes noise instead
+  private denoiser: ArrayBuffer | null
+  private denoiserNode: RnnoiseWorkletNode | null = null
   private micVolume: Volume
   private sending: MediaStream | null = null
   private muted = false
   // so only the last mic switch counts
   private micSwitch = 0
+  private noiseSwitch = 0
   private closed = false
   // null = not chosen
   private hideIp: boolean | null
@@ -64,6 +71,7 @@ export class Voice {
   constructor(
     myId: PeerId,
     mic: MediaStream | null,
+    denoiser: ArrayBuffer | null,
     iceServers: IceServer[],
     hideIp: boolean | null,
     sendSignal: (to: PeerId, data: SignalData) => void,
@@ -71,12 +79,13 @@ export class Voice {
   ) {
     this.myId = myId
     this.mic = mic
+    this.denoiser = denoiser
     const out = this.ctx.createMediaStreamDestination()
     out.channelCount = 1 // mono
     this.micVolume = new Volume(this.ctx, out)
     if (mic) {
       this.sending = out.stream
-      this.plugIn(mic)
+      void this.plugIn(mic)
     }
     this.iceServers = iceServers
     this.hideIp = hideIp
@@ -116,7 +125,7 @@ export class Voice {
   async setInput(deviceId: string): Promise<boolean> {
     if (!this.mic) return false // no permission
     const thisSwitch = ++this.micSwitch
-    const next = await getMic(deviceId)
+    const next = await getMic(deviceId, !this.denoiser)
     if (!next) return false
     if (this.closed || thisSwitch !== this.micSwitch) {
       // left or switched again while this was opening
@@ -125,8 +134,20 @@ export class Voice {
     }
     for (const track of this.mic.getTracks()) track.stop()
     this.mic = next
-    this.plugIn(next)
+    void this.plugIn(next)
     return true
+  }
+
+  // the browser's noise removal can't change on an open mic, so reopen it
+  async setStrongNoise(strong: boolean, deviceId: string) {
+    const thisSwitch = ++this.noiseSwitch
+    const denoiser = strong ? await loadDenoiser() : null
+    if (thisSwitch !== this.noiseSwitch) return
+    if (this.closed || !this.mic || !denoiser === !this.denoiser) return
+    this.denoiser = denoiser
+    // close it first or chrome may keep the old settings
+    for (const track of this.mic.getTracks()) track.stop()
+    await this.setInput(deviceId)
   }
 
   async setOutput(deviceId: string) {
@@ -255,11 +276,34 @@ export class Voice {
     return Object.fromEntries([...this.lines].map(([id, l]) => [id, l.pc.connectionState]))
   }
 
-  private plugIn(mic: MediaStream) {
+  private async plugIn(mic: MediaStream) {
     for (const track of mic.getAudioTracks()) track.enabled = !this.muted
     this.micSource?.disconnect()
+    this.micSource = null
+    this.denoiserNode?.disconnect()
+    this.denoiserNode?.destroy()
+    this.denoiserNode = null
+
+    let node: RnnoiseWorkletNode | null = null
+    if (this.denoiser) {
+      try {
+        await this.ctx.audioWorklet.addModule(workletUrl)
+        node = new RnnoiseWorkletNode(this.ctx, { maxChannels: 1, wasmBinary: this.denoiser })
+        // some mics are stereo and only the left side would get cleaned
+        node.channelCount = 1
+        node.channelCountMode = 'explicit'
+      } catch (e) {
+        console.warn('noise removal failed', e)
+      }
+    }
+    if (this.closed || this.mic !== mic) return node?.destroy() // left or switched mic
+
     this.micSource = this.ctx.createMediaStreamSource(mic)
-    this.micSource.connect(this.micVolume.input)
+    if (node) {
+      this.denoiserNode = node
+      node.connect(this.micVolume.input)
+    }
+    this.micSource.connect(node ?? this.micVolume.input)
   }
 
   private tuned({ type, sdp }: RTCSessionDescriptionInit): RTCSessionDescriptionInit {

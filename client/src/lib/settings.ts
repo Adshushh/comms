@@ -7,6 +7,8 @@ export type Settings = {
   micVolume: number
   // '' = default
   inputId: string
+  // rnnoise instead of the browser's noise removal
+  strongNoise: boolean
   outputId: string
   // null = follow create/join colours
   theme: 'light' | 'dark' | null
@@ -23,6 +25,7 @@ const KEY = 'squack:settings'
 const DEFAULTS: Settings = {
   micVolume: 100,
   inputId: '',
+  strongNoise: true,
   outputId: '',
   theme: null,
   pushToTalk: false,
