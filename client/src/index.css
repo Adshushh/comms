@@ -89,3 +89,13 @@ input {
     display: none;
   }
 }
+
+/* until react starts, or while getting back into a room */
+.loading {
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  margin: 0;
+  background: var(--black);
+  color: var(--white);
+}

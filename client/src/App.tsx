@@ -480,7 +480,7 @@ export default function App() {
   }
 
   // don't flash the home page while rejoining
-  if (resume) return null
+  if (resume) return <p className="loading">LOADING…</p>
 
   return (
     <>

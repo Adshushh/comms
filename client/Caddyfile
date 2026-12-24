@@ -13,6 +13,8 @@
 		Permissions-Policy "microphone=(self), camera=(), geolocation=(), display-capture=(), payment=(), usb=()"
 	}
 
+	encode zstd gzip
+
 	handle /ws {
 		reverse_proxy server:8080
 	}

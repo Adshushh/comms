@@ -31,4 +31,5 @@ export async function listDevices(): Promise<Devices> {
 }
 
 // not in safari or firefox yet
-export const canPickSpeaker = 'setSinkId' in AudioContext.prototype
+export const canPickSpeaker =
+  typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype

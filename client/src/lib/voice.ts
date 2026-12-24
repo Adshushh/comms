@@ -1,4 +1,4 @@
-import { RnnoiseWorkletNode } from '@sapphi-red/web-noise-suppressor'
+import type { RnnoiseWorkletNode } from '@sapphi-red/web-noise-suppressor'
 import workletUrl from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url'
 import { loadDenoiser } from './denoise'
 import { getMic } from './mic'
@@ -300,8 +300,10 @@ export class Voice {
     let node: RnnoiseWorkletNode | null = null
     if (this.denoiser) {
       try {
+        // not at the top of the file, see denoise.ts
+        const lib = await import('@sapphi-red/web-noise-suppressor')
         await this.ctx.audioWorklet.addModule(workletUrl)
-        node = new RnnoiseWorkletNode(this.ctx, { maxChannels: 1, wasmBinary: this.denoiser })
+        node = new lib.RnnoiseWorkletNode(this.ctx, { maxChannels: 1, wasmBinary: this.denoiser })
         // some mics are stereo and only the left side would get cleaned
         node.channelCount = 1
         node.channelCountMode = 'explicit'

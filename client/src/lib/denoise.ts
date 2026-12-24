@@ -1,4 +1,3 @@
-import { loadRnnoise } from '@sapphi-red/web-noise-suppressor'
 import wasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url'
 import simdUrl from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url'
 
@@ -25,6 +24,8 @@ async function load(): Promise<ArrayBuffer | null> {
   const rate = probe.sampleRate
   void probe.close()
   if (rate !== 48000 || !probe.audioWorklet) return null
+  // imported here because it crashes on load in browsers without AudioWorklet
+  const { loadRnnoise } = await import('@sapphi-red/web-noise-suppressor')
   const wasm = await loadRnnoise({ url: wasmUrl, simdUrl })
   // the worklet just goes silent if this fails, so check it here first
   await WebAssembly.compile(wasm)

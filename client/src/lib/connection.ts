@@ -1,5 +1,8 @@
 import type { ClientMsg, ServerMsg } from './protocol'
 
+// without this a dead network can keep us waiting for minutes
+const CONNECT_TIMEOUT_MS = 8000
+
 export type Connection = {
   send: (msg: ClientMsg) => void
   close: () => void
@@ -20,9 +23,14 @@ export function openConnection(
     const ws = new WebSocket(serverUrl())
     let opened = false
     let closedByUs = false
+    const timer = setTimeout(() => {
+      reject(new Error('timed out'))
+      ws.close()
+    }, CONNECT_TIMEOUT_MS)
 
     ws.onopen = () => {
       opened = true
+      clearTimeout(timer)
       resolve({
         send: (msg) => ws.send(JSON.stringify(msg)),
         close: () => {
@@ -35,6 +43,7 @@ export function openConnection(
     ws.onmessage = (event) => onMessage(JSON.parse(event.data) as ServerMsg)
 
     ws.onclose = () => {
+      clearTimeout(timer)
       if (!opened) reject(new Error('could not connect'))
       else if (!closedByUs) onClose()
     }
