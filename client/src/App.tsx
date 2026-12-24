@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { retryPause, openConnection, type Connection } from './lib/connection'
 import { loadDenoiser } from './lib/denoise'
+import { keepScreenOn } from './lib/wakelock'
 import { canPickSpeaker, getMic, listDevices, type Devices } from './lib/mic'
 import { cleanName, saveName } from './lib/name'
 import { ERROR_TEXT, type ClientMsg, type IceServer, type PeerId, type ServerMsg } from './lib/protocol'
@@ -127,6 +128,7 @@ export default function App() {
   }, [])
 
   const inARoom = room !== null
+  useEffect(() => (inARoom ? keepScreenOn() : undefined), [inARoom])
   useEffect(() => {
     if (!inARoom || !settings.pushToTalk) return
     const key = settings.pttKey
@@ -362,7 +364,9 @@ export default function App() {
         goHome('You were removed from the room')
         break
       default:
+        if (msg.type === 'peer-joined') voice.current?.joinSound()
         if (msg.type === 'peer-left') {
+          voice.current?.leaveSound()
           voice.current?.hangUp(msg.id)
           detector.current?.remove(msg.id)
         }

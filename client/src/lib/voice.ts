@@ -102,20 +102,33 @@ export class Voice {
     return this.sending
   }
 
-  // knock sound, only you hear it
+  // these sounds only play for you
   knock() {
-    for (const delay of [0, 0.16]) {
-      const at = this.ctx.currentTime + delay
-      const tone = this.ctx.createOscillator()
-      const fade = this.ctx.createGain()
-      tone.frequency.setValueAtTime(320, at)
-      tone.frequency.exponentialRampToValueAtTime(140, at + 0.09)
-      fade.gain.setValueAtTime(0.25, at)
-      fade.gain.exponentialRampToValueAtTime(0.001, at + 0.12)
-      tone.connect(fade).connect(this.ctx.destination)
-      tone.start(at)
-      tone.stop(at + 0.13)
-    }
+    this.beep(0, 320, 140, 0.12)
+    this.beep(0.16, 320, 140, 0.12)
+  }
+
+  joinSound() {
+    this.beep(0, 440, 440, 0.12, 0.12)
+    this.beep(0.1, 660, 660, 0.18, 0.12)
+  }
+
+  leaveSound() {
+    this.beep(0, 660, 660, 0.12, 0.12)
+    this.beep(0.1, 440, 440, 0.18, 0.12)
+  }
+
+  private beep(delay: number, from: number, to: number, length: number, volume = 0.25) {
+    const at = this.ctx.currentTime + delay
+    const tone = this.ctx.createOscillator()
+    const fade = this.ctx.createGain()
+    tone.frequency.setValueAtTime(from, at)
+    tone.frequency.exponentialRampToValueAtTime(to, at + length * 0.75)
+    fade.gain.setValueAtTime(volume, at)
+    fade.gain.exponentialRampToValueAtTime(0.001, at + length)
+    tone.connect(fade).connect(this.ctx.destination)
+    tone.start(at)
+    tone.stop(at + length + 0.01)
   }
 
   setMicVolume(percent: number) {
